@@ -1,0 +1,82 @@
+/* Design tokens for the cc-free prototype. Warm neutrals + one terracotta accent. Own palette, no third-party fonts or logos. */
+:root {
+  color-scheme: light;
+  --bg: #faf9f5;
+  --bg-side: #f3f1ea;
+  --bg-elev: #ffffff;
+  --bg-hover: rgba(31, 30, 29, 0.055);
+  --bg-active: rgba(31, 30, 29, 0.095);
+  --text: #1f1e1d;
+  --text-2: #5d5c56;
+  --text-3: #8c8b83;
+  --line: #e7e4da;
+  --line-strong: #d7d3c6;
+  --bubble: #efece3;
+  --accent: #c15f3c;
+  --accent-line: #e2b19f;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(193, 95, 60, 0.12);
+  --code-bg: #f3f1ea;
+  --code-line: #e3e0d5;
+  --add-bg: rgba(46, 160, 67, 0.15);
+  --add-ink: #1a7f37;
+  --del-bg: rgba(207, 34, 46, 0.12);
+  --del-ink: #b42318;
+  --ok: #3f8f5b;
+  --warn: #a8690f;
+  --warn-bg: rgba(183, 121, 31, 0.13);
+  --err: #c0392b;
+  --shadow: 0 1px 2px rgba(31, 30, 29, 0.05), 0 8px 28px rgba(31, 30, 29, 0.07);
+  --shadow-focus: 0 1px 2px rgba(31, 30, 29, 0.06), 0 10px 32px rgba(31, 30, 29, 0.11);
+  --shadow-pop: 0 8px 32px rgba(31, 30, 29, 0.18), 0 1px 3px rgba(31, 30, 29, 0.1);
+  --syn-kw: #a23f8f;
+  --syn-str: #2f7d4f;
+  --syn-num: #b05a1a;
+  --syn-com: #8c8b83;
+  --syn-fn: #2a62a8;
+
+  --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --serif: "Source Serif 4", "Iowan Old Style", "Charter", Georgia, Cambria, "Noto Serif SC", "Songti SC", "Microsoft YaHei UI", "PingFang SC", serif;
+  --mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+
+  --sidebar-w: 272px;
+  --panel-w: 400px;
+  --col-w: 744px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #262624;
+  --bg-side: #1f1e1d;
+  --bg-elev: #30302e;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --text: #eceae3;
+  --text-2: #b9b7ad;
+  --text-3: #8a887f;
+  --line: #3a3936;
+  --line-strong: #4b4a45;
+  --bubble: #393834;
+  --accent: #d9794f;
+  --accent-line: #7d4a35;
+  --accent-ink: #1f1e1d;
+  --accent-soft: rgba(217, 121, 79, 0.17);
+  --code-bg: #1f1e1d;
+  --code-line: #3a3936;
+  --add-bg: rgba(63, 185, 80, 0.17);
+  --add-ink: #6fcf83;
+  --del-bg: rgba(248, 81, 73, 0.16);
+  --del-ink: #ff9a93;
+  --ok: #6fcf83;
+  --warn: #e3b05b;
+  --warn-bg: rgba(227, 176, 91, 0.14);
+  --err: #ff8a80;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.28);
+  --shadow-focus: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 36px rgba(0, 0, 0, 0.38);
+  --shadow-pop: 0 10px 36px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --syn-kw: #d98cc9;
+  --syn-str: #9ccf8c;
+  --syn-num: #e0a070;
+  --syn-com: #8a887f;
+  --syn-fn: #7fb0e8;
+}
