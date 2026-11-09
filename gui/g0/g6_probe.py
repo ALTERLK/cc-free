@@ -35,13 +35,14 @@ import traceback
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")   # the engine upgrade check: one folder per version
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testkit"))
 from harness import BAT, CREATE_NO_WINDOW, ROOT, Stack  # noqa: E402
 
 ON = {"CC_FREE_FILE_CHECKPOINTS": "1"}
 ORIG = "def add(a, b):\n    return a - b\n"
 FIXED = "def add(a, b):\n    return a + b\n"
-OUT = os.path.join(HERE, "results", "g6_branches.json")
+OUT = os.path.join(RESULTS_DIR, "g6_branches.json")
 HEAD = re.compile(r"([A-Za-z][\w ,\-]*?) \[\[")
 CHAIN = ("user", "assistant", "system", "attachment")
 

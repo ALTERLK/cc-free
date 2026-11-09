@@ -18,6 +18,7 @@ import time
 
 from . import __version__, housekeeping
 from .config import Config
+from .engines import Engines
 from .gateway_sup import GatewaySupervisor
 from .manager import SessionManager
 from .server import App, make_server
@@ -77,6 +78,23 @@ def tidy(when, cfg, **kw):
         print("housekeeping (%s) failed: %s: %s" % (when, type(e).__name__, e), file=sys.stderr, flush=True)
 
 
+def engine_layout(cfg):
+    """The original install in app\\ moves to engines\\<version> (one-click upgrades, DESIGN 9p), and half-done installs
+    or deletions of earlier runs go. No engine of ours runs yet; one started elsewhere (cc-free.bat in a terminal) keeps
+    the folder locked, and then the move simply happens at a later start. Never lets a problem stop the backend."""
+    try:
+        e = Engines(cfg.root)
+        r = e.migrate_legacy()
+        if r.get("moved") or r.get("why") not in ("already", "no_legacy"):
+            print("engines: %r" % r, file=sys.stderr, flush=True)
+        if not e.job_running():
+            gone = e.prune()
+            if gone:
+                print("engines: deleted old versions %s" % gone, file=sys.stderr, flush=True)
+    except Exception as x:                      # noqa: BLE001
+        print("engines: %s: %s" % (type(x).__name__, x), file=sys.stderr, flush=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ccgui")
     ap.add_argument("--port", type=int, default=0, help="0 = pick a free port")
@@ -92,6 +110,7 @@ def main(argv=None):
         ap.error(str(e))
     cfg = Config(**({"root": a.root} if a.root else {}), manage_gateway=not a.no_gateway)
     tidy("start", cfg)                          # leftovers of earlier runs; no engine of ours runs yet
+    engine_layout(cfg)
     gateway = GatewaySupervisor(cfg)
     manager = SessionManager(cfg, gateway)
     app = App(cfg, manager, gateway, token=token)
@@ -135,6 +154,7 @@ def main(argv=None):
     try:
         httpd.serve_forever(poll_interval=0.3)
     finally:
+        app.engine_job.stop()                   # an engine upgrade check still running: stop it and its processes
         manager.close_all()
         httpd.server_close()
         tidy("exit", cfg, probe_age=0)          # our engines are gone: their start-up probe folders can go at any age

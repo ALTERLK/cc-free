@@ -879,3 +879,27 @@ table.pv-sheet tbody th { position: sticky; left: 0; }
 .pv-simgs img { max-height: 160px; max-width: 100%; border-radius: 6px; }
 .pv-text { white-space: pre-wrap; word-break: break-word; font-size: 12.5px; background: var(--bg-elev); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 @media (max-width: 760px) { .app.pv-wide { --panel-w: 94vw; } .fcard { width: 100%; } }
+
+/* ---- 设置 → 引擎: versions side by side, the upgrade job, the check report (DESIGN 9p) ---- */
+.eg-ver { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
+.eg-ver-l { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.eg-job { border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; margin: 6px 0 12px; display: grid; gap: 6px; font-size: 13.5px; }
+.eg-job-h { display: flex; align-items: center; gap: 8px; }
+.eg-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.eg-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.eg-rep { border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
+.eg-rep-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eg-sum { margin: 0; font-size: 13.5px; }
+.eg-sum.ok { color: var(--ok); }
+.eg-sum.warn { color: var(--warn); }
+.eg-sum.bad { color: var(--err); }
+.eg-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.eg-steps li { display: grid; grid-template-columns: 18px 1fr auto; column-gap: 6px; align-items: baseline; }
+.eg-i { text-align: center; color: var(--text-3); }
+.eg-ok .eg-i { color: var(--ok); }
+.eg-fail .eg-i, .eg-fail .eg-l { color: var(--err); }
+.eg-running .eg-i { color: var(--accent); }
+.eg-s { color: var(--text-3); font-size: 12px; }
+.eg-d { grid-column: 2 / 4; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.eg-diffs details { font-size: 13px; margin: 2px 0; }
+.eg-pre { margin: 4px 0 0; padding: 8px; background: var(--code-bg); border-radius: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }

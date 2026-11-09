@@ -18,6 +18,7 @@ import time
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")   # the engine upgrade check: one folder per version
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testkit"))
 from harness import BAT, CREATE_NO_WINDOW, ROOT, Stack  # noqa: E402
 
@@ -25,7 +26,7 @@ from harness import BAT, CREATE_NO_WINDOW, ROOT, Stack  # noqa: E402
 # cc-free.ps1 turns into CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true after the clean-up.
 ON = {"CC_FREE_FILE_CHECKPOINTS": "1"}
 ORIG = "def add(a, b):\n    return a - b\n"
-OUT = os.path.join(HERE, "results", "g4_checkpoint.json")
+OUT = os.path.join(RESULTS_DIR, "g4_checkpoint.json")
 
 
 def names(path):

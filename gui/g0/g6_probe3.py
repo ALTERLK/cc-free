@@ -19,10 +19,11 @@ import traceback
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")   # the engine upgrade check: one folder per version
 sys.path.insert(0, HERE)
 from g6_probe import ON, Stack, append_checkpoint, entries, lines, prompt_entry, show, short, transcript_path  # noqa: E402
 
-OUT = os.path.join(HERE, "results", "g6_branches3.json")
+OUT = os.path.join(RESULTS_DIR, "g6_branches3.json")
 
 
 def send_user(eng, text, u, as_list=True):

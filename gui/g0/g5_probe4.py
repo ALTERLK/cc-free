@@ -18,11 +18,12 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")   # the engine upgrade check: one folder per version
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testkit"))
 from harness import Stack  # noqa: E402
 from fake_upstream import FakeUpstream  # noqa: E402
 
-RES = os.path.join(HERE, "results")
+RES = RESULTS_DIR
 OUT = os.path.join(RES, "g5_tasks.json")
 TASKS = "TaskCreate,TaskUpdate,TaskList,TaskGet"
 # the sub-agent's own script sits inside the Agent call's JSON; written as JSON escapes so the outer [[...]] / ';;' parse

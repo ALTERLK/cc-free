@@ -14,11 +14,12 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")   # the engine upgrade check: one folder per version
 sys.path.insert(0, os.path.join(HERE, "..", "testkit"))
 from harness import Stack  # noqa: E402
 from fake_mcp import FakeMcp  # noqa: E402
 
-OUT = os.path.join(HERE, "results", "g8_mcp2.json")
+OUT = os.path.join(RESULTS_DIR, "g8_mcp2.json")
 R = {}
 
 
