@@ -25,6 +25,7 @@ from .connectors import Connectors, ConnectorError
 from .engine import CREATE_NO_WINDOW, kill_tree
 from .filevault import FileVault, prompts_on
 from .history import History, one_line
+from .memory import MemoryService
 from .modelcfg import ModelConfig, ModelError
 from .profiles import EFFORTS, load_profiles
 from .rules import RuleError, RuleStore
@@ -42,6 +43,8 @@ class SessionManager:
     def __init__(self, cfg, gateway=None):
         self.cfg = cfg
         self.gateway = gateway
+        self.engines = None                     # 9r: engines.Engines, set by the server app (None in tests without one)
+        self.next_engine = None
         self.sessions = {}
         self.lock = threading.RLock()
         self.create_lock = threading.Lock()          # one create at a time, so a retried create cannot open two engines
@@ -59,6 +62,10 @@ class SessionManager:
         # G8: connectors (GitHub ...): options in gui\connectors.json, tokens write-only in keys\<id>.token
         self.connectors = Connectors(cfg.gui_dir("connectors.json"), cfg.keys_dir(), urls=cfg.connector_urls, python=cfg.python,
                                      computer_args=cfg.computer_args)
+        # the memory helper (memory.py): after each turn a cheap model saves what is worth remembering, like Claude does
+        self.memory = MemoryService(cfg, self.history, complete=getattr(cfg, "memory_complete", None),
+                                    default_profile=lambda: self.default_profile)
+        self.memory.notify = self._memory_notice
         self.created = collections.OrderedDict()     # create request id -> session id
         self._gw_checked = 0.0
         self.reload_profiles(force=True)
@@ -135,15 +142,24 @@ class SessionManager:
                     self.created.popitem(last=False)
 
     def create(self, profile_id=None, cwd=None, mode=None, incognito=False, resume=None, request_id=None, effort=None,
-               connectors=None, window=None):
+               connectors=None, window=None, engine=None):
         """Open a session. Idempotent with `request_id` (a UUID the browser makes per click): the same id again returns
         the session the first request opened instead of starting a second engine."""
         rq = self._request_id(request_id)
         with self.create_lock:
             s = self._created(rq)
             if s is None:
-                s = self._create(profile_id, cwd, mode, incognito, resume, effort=effort, connectors=connectors,
-                                 window=window)
+                if engine is not None:
+                    if self.engines is None or not self.engines.is_installed(str(engine)):
+                        raise SessionError("bad_engine", "引擎版本 %s 没有安装" % engine, 404)
+                    if engine == self.engines.active():
+                        engine = None
+                self.next_engine = engine
+                try:
+                    s = self._create(profile_id, cwd, mode, incognito, resume, effort=effort, connectors=connectors,
+                                     window=window)
+                finally:
+                    self.next_engine = None
                 self._note_created(rq, s)
             return s
 
@@ -199,8 +215,13 @@ class SessionManager:
                     rules=self.rules, backups=self.backups, history=self.history, fork=fork, vault=self.vault,
                     effort=self.effort(effort), connectors=connectors, conn_reg=self.connectors)
         s.gateway_hook = self._gateway_hook
+        if self.engines is not None:              # 9r: the trial of a newly switched-to version; a version for this one
+            s.engine_hook = self.engines.record_start
+            s.engine_of = self.engines.active
+            s.engine_version = self.next_engine
         s.namer = self.profile_name
         s.on_title = self._engine_title
+        s.on_turn_end = self.memory.turn_ended if self.cfg.memory_helper else None
         # G10: the auto-compact window chosen in the context panel - asked for now, else the one this conversation (or the
         # one it was forked from) had; never one larger than this model takes
         if not (isinstance(window, int) and not isinstance(window, bool)):
@@ -403,6 +424,12 @@ class SessionManager:
                 return list(s.commands)
         return []
 
+    def _memory_notice(self, sid, text):
+        with self.lock:
+            s = self.sessions.get(sid)
+        if s is not None and s.state != "closed":
+            s._emit({"type": "notice", "level": "info", "text": text})
+
     def open_ids(self):
         """Ids of the sessions whose engine is (still) running."""
         with self.lock:
@@ -423,6 +450,7 @@ class SessionManager:
                 s.close()
             except Exception:
                 pass
+        self.memory.stop()
         if self.gateway is not None:
             self.gateway.stop()
 

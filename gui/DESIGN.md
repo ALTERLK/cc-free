@@ -161,7 +161,7 @@
 4. **明文历史**：任何能读你用户目录的程序都能读；如果介意，用保留天数 + 一键清除。
 5. **旧密钥**：你曾在聊天里贴过一把 key，仍建议在 4SAPI 控制台作废并换新（本地 `endpoint.env` 里替换即可）。
 6. **费用只能按 token 数报**：真实整轮用了 72 475 输入 + 475 输出 token；4SAPI 对该模型的单价我没查过，请以它控制台里的账单为准。上下文随轮次增长，长任务的输入 token 会按每轮累计（每次请求都带完整对话），所以以后的真实验收我都会先报预估量再问你。
-7. **引擎的 `usage-rows-queued` 自记文件**：引擎每次启动会在 `~\.cc-free\plugins\store\` 写一行本地记录。启动器已设置 `DISABLE_TELEMETRY=1` 和 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`，按理不会外发，但我没抓包验证过这一条；介意的话，G4 做隔离核对时可以在引擎运行期间对比网络连接。
+7. **引擎的 `usage-rows-queued` 自记文件**：引擎每次启动会在 `~\.cc-free\plugins\store\` 写一行本地记录。启动器已设置 `DISABLE_TELEMETRY=1` 和 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`，按理不会外发，但我没抓包验证过这一条；介意的话，G4 做隔离核对时可以在引擎运行期间对比网络连接。→ 2026-11-29 起引擎的出网连接都过网关的出网守门，每次升级检查都实测（第 9r 节）。
 
 ## 11. 需要你拍板的事
 
@@ -456,7 +456,7 @@
   - 热加载 `profiles.json`；按模型的输出上限（默认 32768）；
   - 强度翻译成 `reasoning_effort`：没有这一档就按最接近的低一档发；
   - 看图路由：工具结果里的图片挪进紧跟着的用户消息；
-  - 管理接口 `/_cc/status`、`/_cc/models`、`/_cc/test`，只听本机，要带启动时写进 `~\.cc-free\gui\gateway-admin.json` 的随机令牌；
+  - 管理接口 `/_cc/status`、`/_cc/models`、`/_cc/test`（9q 加了 `/_cc/complete`），只听本机，要带启动时写进 `~\.cc-free\gui\gateway-admin.json` 的随机令牌；
   - 日志每行多 `via= effort= images=发出/总数`，从不写 key。
 - **后端**：新文件 `ccgui\modelcfg.py`（读写 profiles.json 和 key 文件）。`session.py` 启动带 `--effort`，换档用 `apply_flag_settings`。`translate.py` 发现回答的模型不是这个对话的模型时，发一次 `via` 事件。
 - **你的 `profiles.json` 已经配好**：加了 AnonRouter 服务商和 GLM-5.3 Flash Uncensored 模型，看图模型 = GLM，默认强度 = 中等；普通模型仍是 deepseek（默认）。**key 还没填**：在设置 → 模型 → AnonRouter 里粘贴。
@@ -666,7 +666,8 @@ GLM 在 cc-free 里拒答，是因为引擎把写给 Claude 的系统提示原�
 - 单元测试 448 项全部通过（含 `test_g10.py` 18 项）；端到端离线 19 项全部通过（新增 8j：`@文件`、密钥文件不外泄、`/context`、上下文上限、`/compact`、`/rename`、历史回放）。
 - 浏览器（`testkit\dev_server.py`，真引擎 + 假模型）：`/` 列表和筛选、`@` 列表和 Tab 填入、文件小标签、`/context` 命令输出、`/compact` 分隔线、`/rename`、圆环和详情、立即压缩、侧栏右键置顶、点标题改名、后台对话完成后的未读点和 "(1)"；深色、浅色、375px。
 
-**deepseek 真实验收 ✅**（2026-11-27 10:31，你同意后跑的；`g0\g10_real_deepseek.py`，结果 `g0esults\g10_deepseek.json`）
+**deepseek 真实验收 ✅**（2026-11-27 10:31，你同意后跑的；`g0\g10_real_deepseek.py`，结果 `g0
+esults\g10_deepseek.json`）
 - 4 次请求，全部走 deepseek（`normal` 档案），59,341 输入 / 1,418 输出 token（预估约 5 万，上限 9 万）。
 - `@notes.md`：模型答出了文件里编造的项目代号"青鸾-7342"，没有弹权限卡片。`@` 列表只列出 notes.md，没有 endpoint.env。
 - `@endpoint.env`（项目里一个假的 endpoint.env，内容是编造的标记）：模型回答"看不到它的内容"；标记没有出现在回答里，也没有出现在引擎目录的任何文件（含转录）里。
@@ -713,3 +714,62 @@ GLM 在 cc-free 里拒答，是因为引擎把写给 Claude 的系统提示原�
 - **终端**：`upgrade-engine.bat`（状态）、`--to latest | --to <版本>`（装 + 检查 + 问要不要切）、`--check`、`--switch`、`--rollback`。
 - **做不到的**：检查只能发现"变了"，不能自动适配。没通过时把报告（`engines\checks\<版本>\report.json` + `logs\`）给 Claude，照着改 cc-free。
 - 测试：`tests\test_engines.py`（14 项：搬家、切换 / 回退 / 清理、假 npm 安装、任务与停止、参数列表同步、对比与结论、`cc-free.ps1` 选版本、接口）。
+
+## 9q. 记忆助手：每轮自动提取 + 后台整理（2026-11-29）
+
+用户问"能不能让 API 模型在后台整理记忆、每轮自动提取记忆"，决定"记忆就用 API 用 deepseek flash"。
+
+**为什么要自己做**：付费实测（`g0\memory_real_deepseek.py`，结果在 `g0\results\memory_deepseek*.json`）表明引擎自带的记忆在 deepseek 上能用：说"记住"会写进 `<配置目录>\projects\<项目>\memory\*.md` + `MEMORY.md`，新对话能想起来；但**随口提到的事不记**。引擎里能补这一块的两样都用不了：`autoDreamEnabled` 要 Anthropic 服务端开关 `tengu_onyx_plover`；`CLAUDE_CODE_POST_TURN_MEMORY` 是托管环境的内部功能，配置格式没公开。所以由 cc-free 后端自己做，写的还是引擎认的同一个格式、同一个文件夹，引擎照常读。
+
+- **触发**：会话收到 `result`（一轮结束），不是无痕、引擎 init 里给了 `memory_paths.auto`（`translate.py` 记在 `Translator.memory_dir`）时，`session.on_turn_end` → `MemoryService.turn_ended`：只排队，不阻塞。同一个对话排着的不重复排。
+- **提取**（`ccgui\memory.py`，一个后台线程）：等 1 秒让引擎写完转录，按每个对话的游标（上次读到的 uuid）只取当前分支上新的 USER / ASSISTANT 文字（工具调用只写名字），像密钥的串先抹掉，最多 14000 字；连同现有记忆的目录一起发给模型，要求回 JSON `{"save":[{name,title,description,type,body}]}`，一轮最多 4 条，类型只能是 user / feedback / project / reference，像密钥的条目直接丢。写之前先备份整个记忆文件夹，写完更新 `MEMORY.md`（保留已有的行和标题，只改动到的行），在对话里提示"已记住：…"。
+- **整理**：同一个文件夹新记了 N 条（默认 15，设置里可改，0 = 不自动）后，或在设置里点"立即整理"：把全部记忆发给模型，回 `{"update":[...],"delete":[names]}`，合并重复、改掉过时的。只删不改且要删一半以上（至少 3 条）时拒绝执行。也先备份。
+- **模型调用走网关**：新的管理接口 `POST /_cc/complete`（`{profile, system, user, max_tokens?, json?, purpose?}`，同样要 `x-cc-admin` 令牌）。网关用那个档案自己的服务商和 key 发一次非流式 `chat/completions`，`json` 时加 `response_format: json_object`（服务商回 400 就去掉重试一次）。后端始终碰不到 key；不带引擎那 1.4 万 token 的系统提示，一次几千 token。网关日志只记 `POST /_cc/complete <状态> profile=… purpose=… 秒数 tokens_in=… out=…`，不记内容。默认用默认档案（deepseek flash），设置里可以换。
+- **只碰这些**：`<配置目录>\projects\<一层文件夹>\memory`（`folder_ok`），`MEMORY.md` 不能被删；状态在 `<配置目录>\gui\memory.json`（设置、游标、最近 100 条操作记录），备份在 `gui\memory-backups\<时间>`（保留 30 份）。撤销 = 把文件夹恢复成那份备份；撤销前也备份，所以撤销本身也能撤销。
+- **界面**：设置 → 记忆：开关、用哪个模型、自动整理频率；按项目列出记忆（查看 / 删除 / 立即整理）；最近的操作（记住了什么、用了多少 token、撤销）。
+- **测试**：`tests\test_memory.py`（20 项：格式、目录、密钥、游标、提取 / 整理 / 撤销、拒绝大删、模拟引擎一轮结束→记住+提示、无痕不读、接口）；`testkit\test_gateway_g7.py::test_admin_complete_for_the_memory_helper`。其余测试配置里 `memory_helper=False`。
+- **已知局限**：记忆文件夹按 git 根目录分（在 `E:\cc-free` 里任何子目录开的对话都记到 `E--cc-free`）；模型可能记得不准，所以每次都提示、都能撤销。
+
+## 9r. 引擎升级 2.0：出网守门、试用期、没通过时怎么办（2026-11-29）
+
+用户要求：以后每次升级都要安全（正常使用、功能不缺）；新版本的新功能能接进来又不冲突；升级足够简单；**用 cc-free 不被 Anthropic 监控到**；以及"实在没检查通过但需要升级"时怎么走到能用。在 9p 之上加了下面这些。
+
+**出网守门（`gateway\egress.py`，跑在网关进程里）**
+- 网关端口 +1（默认 4011，被占就随便挑一个空闲端口）开一个只认 `CONNECT` 的 HTTPS 代理：只看得到目标主机名，不解密、不记内容。`GET /_egress`（要本地 `AUTH_TOKEN`）告诉启动器端口；`/_cc/status` 的 `egress` 字段给页面看。
+- 一律拒绝：`anthropic.com`、`claude.ai`、`claude.com` 及其子域（`egress.json` 里放行也没用）。默认也拒绝：`datadoghq.com/.eu`、`sentry.io`、`statsig.com`、`statsigapi.net`、`featuregates.org`、`growthbook.io`、`storage.googleapis.com`（引擎从这里拉官方插件目录）。其它主机原样放行（网页抓取、GitHub 连接器、终端里的 pip / git）。
+- `gateway\egress.json`：`{"block": [...], "allow": [...]}`，改了自动重新读（按修改时间）；格式错了照默认名单拦，并在状态里写出问题。
+- 拦下的每个主机一分钟最多记一行 `gateway.log`；`CC_FREE_EGRESS_RECORD=<文件>` 时每次 CONNECT 都写一行 JSON（兼容检查用）。网关自己的环境里有 `HTTPS_PROXY` 时，放行的连接经它转出去（到 127.0.0.1 的除外）。
+- `cc-free.ps1` 第 4b 步：问网关要守门端口，设 `HTTPS_PROXY` / `https_proxy`；**问不到就不启动引擎**（fail-closed）。所以网关更新后必须重启一次；`gateway_sup` 发现运行中的是没有守门的旧网关时，会在页面上提示重启。
+- 设置 → 隐私：守门是否开着、端口、拦下的次数和最近的主机（`GET /api/privacy`）。
+- 守门只管引擎自己走 https 的连接（Claude Code 官方支持 `HTTPS_PROXY`）。不经代理的直连靠下面的实测发现。
+
+**兼容检查加的东西（`enginecheck.py`、`gui\tools\engine_check.py`）**
+- **网络一项**（最后一项）：整个检查期间守门开记录，同时 `ccgui\netwatch.py` 每 0.5 秒看一遍 `netstat -ano`，只算程序文件在这个引擎文件夹里的进程。离线检查里引擎只该连 127.0.0.1：试过连 Anthropic / 遥测（被拦）或有任何直连外网 → 这一项不通过（核心项，不能切换）。
+- **每项检查标上对应的功能和级别**（`FEATURES`）：核心（启动、对话、权限、续接、历史记录、密钥文件保护、端到端、网络）坏了不能切换；局部（分支、思考强度、图片、连接器、斜杠命令、上下文…）坏了可以"降级切换"，那个功能先暂停。
+- **偶发**：没过的项自动再跑一次（超时的不重跑），第二次过了记"偶发"，不算失败。和基准不同的地方也一样：相关探针再跑一遍，只留两次都出现的不同。
+- **自动判断不同之处要不要紧**（`classify`）：取出字段名，在 cc-free 自己的代码（`gui\backend\ccgui`、`gui\web\js`、`gateway`）里搜。新增的 → 只列出；去掉 / 变了但 cc-free 没用到 → 灰色列出；cc-free 用到了 → "需要看"，写出用到它的文件。2.1.332 的 15 处不同按这个规则全部判为不影响，结论"通过"。
+- **结论四种**：通过 / 需要看（cc-free 用到的东西变了）/ 局部没通过 / 没通过。
+- **新版本带来的**：`--help` 新增参数、init 里新增的字段 / 工具 / 命令、探针见到的新事件和控制请求；和 cc-free 自己做的几样（下表）字样相近时标"可能重叠"。另外扫日志里的 `deprecated` 警告。
+- **失败原因**：日志里有引擎自己崩溃的迹象（`ENGINE_FAULT`）→ 建议等下一个版本；否则多半要 cc-free 适配。
+- **修复说明**：结论不是"通过"时写 `engines\checks\<版本>\fix-brief.md`（没通过的项和日志关键行、不同之处、`--help` 变化、更新日志链接、修的规矩）。设置页"修复说明"按钮能看、能复制。
+- `--rerun-failed`：只重跑上次没过的项。
+
+**试用期、跳过、每天查新（`engines.py`）**
+- 升级（窗口的"升级到…"、`upgrade-engine.bat --to`）检查结论是"通过"就自动切换；其余结论停下来给用户看报告。
+- 切换后前 3 次引擎启动算试用（`active.json` 的 `trial`）。连续 2 次启动失败（初始化前就退出）→ 自动退回上一个版本、标成"不建议"、在对话里提示。回到上一个版本不算试用。
+- 切换规则（`Engines.switch`）：回上一个版本随时可以；没通过的不行；没检查过的只能强制；局部没通过的要选"降级"，暂停的功能记在 `active.json` 的 `paused`，页面给 `body` 加 `cap-off-<功能>` 把对应按钮藏起来（目前能藏的：编辑重问 / 版本箭头 / 分叉、思考强度、上下文用量）。切到检查通过的版本自动恢复。
+- `engines\state.json`：跳过的版本、不建议的版本、每天查新开关、上次查新时间和结果。后端启动时在后台问一次 npm（24 小时内最多一次，只连 npm），有新版本时设置按钮上出一个小点。
+- **用新版本开一个对话**：报告里"用 x.y.z 开一个对话"→ 下一个新对话带 `engine`，会话给引擎进程设 `CC_FREE_ENGINE=<版本>`，其它对话照旧。这种对话的启动不算进试用。
+
+**新版本里出现 cc-free 不认识的东西（`session.py`、`ccgui\compat.py`）**
+- 不认识的控制请求（不是 `can_use_tool`）立刻回 `control_response` 错误"cc-free does not support … requests"，引擎不会干等；不认识的事件类型照旧跳过。两者都记进 `compat.SEEN`（设置 → 引擎会列出来），检查时写进 `unknown_events.jsonl`，报告的"新版本带来的"里能看到。
+
+**适配的规矩（写给以后改 cc-free 的人）**
+1. 按能力分支，不按版本号；分支只放在 `ccgui\compat.py`。
+2. 改完要在用的版本和新版本都检查通过（回退仍然可用）。
+3. 每接一个引擎新功能、每修一个升级问题，都在 `enginecheck.PROBES` 里加一个探针，并在 `FEATURES` 里标上功能和级别；能暂停的功能在 `capabilities.FEATURES` 里登记，页面上对应的按钮加类名。
+4. cc-free 自己做、引擎以后也可能做的（`OVERLAP`）：自动模式代答、密钥文件拒绝规则、压缩窗口、连接器、文件检查点与回退、分支与续接点、记忆。报告标出"可能重叠"时，先比较两边，再决定用谁的。
+
+**测试**：`tests\test_egress.py`（6 项）、`tests\test_upgrade2.py`（20 项：试用与自动退回、提示与跳过、自动切换、切换规则、不同之处分类（用 2.1.332 的真实不同）、连接采样、不认识的控制请求、指定版本的对话）、`tests\test_engines.py`（加了守门：网关不答就不启动、`HTTPS_PROXY` 传给引擎）。浏览器里核对过设置页（报告、接下来可以、隐私）、"用 2.1.328 开一个对话"确实跑在 2.1.328 上、普通新对话仍是 2.1.332、暂停功能时按钮藏起来、375px 宽。
+
+**网络实测**：见 `PROTOCOL.md` 第 14 节"2.1.332 的出网实测"。

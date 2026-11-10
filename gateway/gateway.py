@@ -14,6 +14,8 @@ No third-party packages on purpose: this process holds your real API keys.
   * reasoning text from the provider becomes thinking blocks (shown by the GUI); thinking sent back is dropped
   * text streams live; tool calls are assembled upstream and emitted whole (robust against interleaved fragments)
   * logs one line per request (no bodies, no keys) to gateway.log; pass --dump to also keep bodies locally
+  * the engine's internet traffic goes through the egress guard (egress.py, --port + 1): Anthropic's hosts and the
+    engine's telemetry are refused there, everything else passes untouched
   * /_cc/* = a small management interface for cc-free's backend (status, model catalog, connection test), guarded by a
     random token the gateway writes to its admin file at start; it never returns a key
 
@@ -35,6 +37,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)                 # python -I leaves the script's own folder out of the path
+import egress  # noqa: E402
 CFG = {}
 ARGS = None
 LOG_PATH = None
@@ -106,6 +110,7 @@ PROBLEMS = []
 PROFILES_PATH = None
 KEYS_DIR = None
 ADMIN_TOKEN = None
+EGRESS = None                            # egress.Guard: the engine's only way out (HTTPS_PROXY), see egress.py
 _PROFILES_STAMP = None
 _KEY_CACHE = {}
 _RELOAD = threading.Lock()
@@ -660,7 +665,7 @@ def status_doc():
     profs = [{"id": pid, "upstream": p["upstream"], "vision": p["vision"], "effort": p["effort"],
               "ready": bool((upstream(p["upstream"]) or {}).get("key"))} for pid, p in PROFILES.items()]
     return {"version": 2, "providers": provs, "profiles": profs, "vision": VISION, "default": DEFAULT_PROFILE,
-            "problems": list(PROBLEMS), "keys_dir": KEYS_DIR}
+            "problems": list(PROBLEMS), "keys_dir": KEYS_DIR, "egress": EGRESS.status() if EGRESS else None}
 
 
 def _num(v):
@@ -715,6 +720,59 @@ def provider_get(name, path, with_key=True, timeout=20):
         return None, None, scrub("%s: %s" % (type(e).__name__, e), up.get("key"))[:200]
 
 
+def admin_complete(a):
+    """/_cc/complete: one small, non-streamed completion for cc-free's own helpers (the memory helper, gui\\backend\\ccgui\\
+    memory.py) - {profile, system, user, max_tokens?, json?} -> {ok, text, usage:{in,out}} or {ok:false, status, error}.
+    No engine prompt, no tools. The texts are never logged; the log line has the token counts only."""
+    t0 = time.time()
+    maybe_reload_profiles()
+    pid = str(a.get("profile") or DEFAULT_PROFILE or "")
+    prof = PROFILES.get(pid)
+    up = upstream(prof["upstream"]) if prof else None
+    if not prof or not up:
+        return {"ok": False, "status": 404, "error": "unknown profile %r" % pid}
+    if not up.get("key"):
+        return {"ok": False, "status": 401, "error": "no key"}
+    system, user = str(a.get("system") or ""), str(a.get("user") or "")
+    if not user or len(system) + len(user) > 400_000:
+        return {"ok": False, "status": 400, "error": "empty or too long"}
+    cap = prof.get("max_output") or MAX_TOKENS_CAP
+    mt = a.get("max_tokens") if isinstance(a.get("max_tokens"), int) and not isinstance(a.get("max_tokens"), bool) else 2000
+    body = {"model": target_model(prof, up), "max_tokens": max(64, min(mt, cap, 8000)), "stream": False,
+            "messages": ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]}
+    if a.get("json") and prof.get("json_mode", True) is not False:
+        body["response_format"] = {"type": "json_object"}
+    status, j, err = None, None, None
+    for attempt in (0, 1):
+        req = urllib.request.Request(up["base"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode("utf-8"),
+                                     headers={"content-type": "application/json", "authorization": "Bearer " + up["key"],
+                                              "user-agent": "cc-free-gateway/0.2"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                status, j = r.status, json.loads(r.read(16 * 1024 * 1024).decode("utf-8", "replace"))
+            break
+        except urllib.error.HTTPError as e:
+            status, err = e.code, scrub(e.read(300).decode("utf-8", "replace"), up["key"]).replace("\n", " ")[:200]
+            if e.code == 400 and attempt == 0 and "response_format" in body:
+                body.pop("response_format")                  # a provider without JSON mode: ask again without it
+                continue
+            break
+        except Exception as e:
+            err = scrub("%s: %s" % (type(e).__name__, e), up["key"])[:200]
+            break
+    usage = (j or {}).get("usage") if isinstance((j or {}).get("usage"), dict) else {}
+    tin, tout = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    log("POST /_cc/complete %s profile=%s purpose=%s %.1fs tokens_in=%s out=%s" % (
+        status, pid, re.sub(r"[^a-z_-]", "", str(a.get("purpose") or ""))[:20] or "-", time.time() - t0, tin, tout))
+    if status != 200 or not isinstance(j, dict):
+        return {"ok": False, "status": status, "error": err or "unexpected answer"}
+    try:
+        text = j["choices"][0]["message"].get("content") or ""
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return {"ok": False, "status": status, "error": "answer has no text"}
+    return {"ok": True, "text": text if isinstance(text, str) else "", "usage": {"in": tin, "out": tout}}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"      # close after each response: simplest correct framing for SSE
 
@@ -759,6 +817,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, "not_found_error", "no route")
         if not self._authorized():
             return self._err(401, "authentication_error", "bad local token")
+        if path == "/_egress":                 # cc-free.ps1 asks where the egress guard listens before it starts an engine
+            if not EGRESS or EGRESS.port is None:
+                return self._err(503, "api_error", "the egress guard is not running")
+            return self._json(200, {"port": EGRESS.port})
         if path in ("/v1/models", "/models"):
             maybe_reload_profiles()
             if PROFILES:
@@ -795,6 +857,8 @@ class Handler(BaseHTTPRequestHandler):
                 public = st2 == 200
             log("admin test provider=%s status=%s" % (name, st))
             return self._json(200, {"ok": st == 200, "status": st, "error": err, "has_key": True, "public_catalog": public})
+        if path == "/_cc/complete":
+            return self._json(200, admin_complete(a))
         return self._err(404, "not_found_error", "no route")
 
     def do_POST(self):
@@ -995,7 +1059,7 @@ def default_home():
 
 
 def main():
-    global ARGS, CFG, LOG_PATH, ENV_UPSTREAMS, PROFILES_PATH, KEYS_DIR
+    global ARGS, CFG, LOG_PATH, ENV_UPSTREAMS, PROFILES_PATH, KEYS_DIR, EGRESS
     ap = argparse.ArgumentParser(description="Anthropic Messages -> OpenAI chat/completions translator")
     ap.add_argument("--port", type=int, default=4010)
     ap.add_argument("--env", default=os.path.join(HERE, "..", "endpoint.env"))
@@ -1005,6 +1069,8 @@ def main():
     ap.add_argument("--admin-file", default=None, help="where to write the management token (same defaults, gui\\gateway-admin.json)")
     ap.add_argument("--dump", action="store_true", help="also write request bodies to dump.jsonl (local, contains your prompts)")
     ap.add_argument("--log", default=None, help="log file (default: gateway.log next to this script)")
+    ap.add_argument("--egress-port", type=int, default=None, help="the egress guard's port (default: --port + 1, any free "
+                                                                   "one when that is taken; cc-free.ps1 asks /_egress)")
     ARGS = ap.parse_args()
     LOG_PATH = ARGS.log
     CFG = load_env(ARGS.env)
@@ -1027,12 +1093,24 @@ def main():
         return 2
     srv = ThreadingHTTPServer(("127.0.0.1", ARGS.port), Handler)
     srv.daemon_threads = True
+    EGRESS = egress.Guard(ARGS.port + 1 if ARGS.egress_port is None else ARGS.egress_port,
+                          rules_path=os.path.join(HERE, "egress.json"), log=log,
+                          record_path=os.environ.get("CC_FREE_EGRESS_RECORD"))
+    try:
+        EGRESS.start()
+    except OSError as e:
+        print("the egress guard could not listen (%s): not starting" % e)
+        return 2
     write_admin_file(admin_file, ARGS.port)
     hosts = ", ".join(["%s=%s" % (n, urlparse(u["base"]).hostname) for n, u in ENV_UPSTREAMS.items()]
                       + ["%s=%s" % (n, urlparse(p["base"]).hostname) for n, p in PROVIDERS.items()])
     shown = ", ".join(PROFILES) or "(none: single upstream, any model name)"
-    print("gateway on http://127.0.0.1:%d  providers: %s  profiles: %s  (Ctrl+C to stop)" % (ARGS.port, hosts, shown))
-    log("start port=%d providers=%s profiles=%s vision=%s" % (ARGS.port, hosts, ",".join(PROFILES) or "-", VISION or "-"))
+    print("gateway on http://127.0.0.1:%d  egress guard on %d  providers: %s  profiles: %s  (Ctrl+C to stop)"
+          % (ARGS.port, EGRESS.port, hosts, shown))
+    log("start port=%d egress=%d providers=%s profiles=%s vision=%s" % (ARGS.port, EGRESS.port, hosts, ",".join(PROFILES) or "-",
+                                                                        VISION or "-"))
+    if EGRESS.problem:
+        log(EGRESS.problem)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -431,6 +431,113 @@
           + "cc-free 只用自己的连接器设置，不读你项目里的 .mcp.json，也不碰你原来 Claude / VS Code 的 MCP 配置。"));
     }
 
+    /* ---- the memory helper: after each turn a cheap API model (deepseek flash by default) picks out what is worth
+     * remembering and writes it to the engine's own memory folder; every so often it tidies the folder. Every write is
+     * backed up first, so each line of the log can be undone. ---- */
+    let mem = null, memProblem = "", memView = null, memPoll = 0;
+    async function loadMem() {
+      try { mem = await CF.api.get("/api/memory"); memProblem = ""; }
+      catch (e) { memProblem = e.message || "读取失败"; }
+      render(true);
+      clearTimeout(memPoll);
+      if (mem && (mem.busy || mem.queued) && dlg.el.isConnected) memPoll = setTimeout(loadMem, 2000);
+    }
+    dlg.done.then(() => clearTimeout(memPoll));
+    async function memPost(what, body, okText) {
+      try {
+        const r = await CF.api.post("/api/memory/" + what, body);
+        if (r && r.ok === false) CF.toast(r.error || "没有成功");
+        else if (okText) CF.toast(okText);
+      } catch (e) { CF.toast(e.message || "失败"); }
+      loadMem();
+    }
+    async function memOpen(dir, n) {
+      if (memView && memView.dir === dir && memView.file === n.file) { memView = null; render(true); return; }
+      memView = { dir, file: n.file, busy: true };
+      render(true);
+      try { Object.assign(memView, await CF.api.get("/api/memory/note?dir=" + encodeURIComponent(dir) + "&file=" + encodeURIComponent(n.file)), { busy: false }); }
+      catch (e) { memView = { dir, file: n.file, error: e.message || "读不到" }; }
+      render(true);
+    }
+    const MEM_TYPE = { user: "关于你", feedback: "做事方式", project: "项目", reference: "资料" };
+    const MEM_OP = { extract: "记住", consolidate: "整理", delete: "删除", undo: "撤销" };
+    const projOf = (dir) => String(dir || "").replace(/[\\/]+memory[\\/]*$/i, "").split(/[\\/]/).pop();
+    function memNoteEl(f, n) {
+      const open = memView && memView.dir === f.dir && memView.file === n.file;
+      const del = btn("删除", async () => {
+        if (await CF.confirm({ title: "删除记忆「" + (n.name || n.file) + "」？", text: "删除前会自动备份，可以在下面的「最近的操作」里撤销。", ok: "删除", danger: true }))
+          memPost("delete", { dir: f.dir, file: n.file }, "已删除");
+      }, "ghost danger-text");
+      const kids = [h("div", { class: "mdl-h" },
+        h("span", { class: "mdl-n", text: n.name || n.file }),
+        n.type ? h("span", { class: "chip", text: MEM_TYPE[n.type] || n.type }) : null,
+        h("span", { class: "sp" }), btn(open ? "收起" : "查看", () => memOpen(f.dir, n), "ghost"), del)];
+      if (n.description) kids.push(h("div", { class: "set-d", text: n.description }));
+      if (open) {
+        if (memView.busy) kids.push(note("正在读取…"));
+        else if (memView.error) kids.push(note(memView.error, "warn"));
+        else kids.push(h("pre", { class: "eg-pre mem-pre", text: memView.text || "" }));
+      }
+      return h("div", { class: "mdl" }, ...kids);
+    }
+    function memLogEl(e) {
+      const what = MEM_OP[e.op] || e.op;
+      let text;
+      if (e.error) text = what + "没有完成：" + e.error;
+      else if (e.op === "extract") text = e.titles && e.titles.length ? "记住了：" + e.titles.join("；") : e.bad_answer ? "模型的回答看不懂，这一轮没记" : "这一轮没有要记的";
+      else if (e.op === "consolidate") text = (e.files && e.files.length) || (e.deleted && e.deleted.length)
+        ? "整理：改写 " + (e.files || []).length + " 条，合并/删掉 " + (e.deleted || []).length + " 条" : "整理：没有要改的";
+      else if (e.op === "delete") text = "删除了：" + (e.files || []).join("、");
+      else if (e.op === "undo") text = "撤销了一次改动";
+      else text = what;
+      const nref = Array.isArray(e.refused) ? e.refused.length : Number(e.refused) || 0;
+      if (nref) text += "（没写 " + nref + " 条：像密钥或格式不对）";
+      const tok = e.tokens_in != null ? CF.fullTime(e.t) + " · " + e.tokens_in + " + " + (e.out || 0) + " tokens" : CF.fullTime(e.t);
+      const undo = e.backup ? btn("撤销", async () => {
+        if (await CF.confirm({ title: "撤销这次" + what + "？", text: "「" + projOf(e.dir) + "」的记忆文件夹会回到这次" + what + "之前的样子；在它之后的改动也会一起退回。撤销本身也会备份，可以再撤销回来。", ok: "撤销" }))
+          memPost("undo", { backup: e.backup }, "已撤销");
+      }, "ghost") : null;
+      return h("div", { class: "rule" },
+        h("div", { class: "rule-l" }, h("div", { class: "rule-t" + (e.error ? " warn-text" : ""), text: text }),
+          h("div", { class: "rule-d", text: projOf(e.dir) + " · " + tok })), undo);
+    }
+    function memSec() {
+      if (!mem) return sec("memory", "记忆", memProblem ? note("读不到记忆设置：" + memProblem, "warn") : note("正在读取…"),
+        memProblem ? btn("重试", () => { memProblem = ""; render(true); loadMem(); }) : null);
+      const s = mem.settings || {};
+      const profs = mem.profiles || [];
+      const used = profs.find((p) => p.id === s.profile_used);
+      const out = [
+        note("每轮对话结束后，cc-free 让一个便宜的模型看一眼这一轮，把值得长期记住的事（你的偏好、项目情况、你纠正过的做法）写进引擎的记忆文件夹；"
+          + "新对话开始时引擎会读这些记忆。不需要你说「记住」。无痕对话从来不读。"),
+        row("自动记忆", "关掉后只在你明确让模型「记住」时才记。", seg([["on", "打开"], ["off", "关闭"]], s.enabled ? "on" : "off",
+          (v) => memPost("settings", { enabled: v === "on" }, v === "on" ? "已打开自动记忆" : "已关闭自动记忆"))),
+        row("用哪个模型", "每轮一次请求，只带这一轮的文字和现有记忆的目录（几千 token），不带引擎的长提示词。",
+          select([["", "默认模型（" + (used ? used.name : s.profile_used || "—") + "）"]].concat(profs.map((p) => [p.id, p.name])), s.profile || "",
+            (v) => memPost("settings", { profile: v || null }, null), "记忆用的模型")),
+        row("自动整理", "新记住这么多条后，合并重复的、改掉过时的。0 = 只在你点「立即整理」时整理。",
+          select([[0, "不自动"], [10, "每 10 条"], [15, "每 15 条"], [30, "每 30 条"], [60, "每 60 条"]].map(([v, t]) => [String(v), t]),
+            String(s.consolidate_every != null ? s.consolidate_every : 15), (v) => memPost("settings", { consolidate_every: Number(v) }, null), "自动整理频率")),
+      ];
+      if (mem.busy) out.push(note("正在" + (MEM_OP[mem.busy.kind] || "处理") + "…" + (mem.queued ? "（还有 " + mem.queued + " 件排着）" : "")));
+      const folders = mem.folders || [];
+      if (!folders.length) out.push(note("还没有记忆。"));
+      folders.forEach((f) => {
+        out.push(h("div", { class: "rule-grp" },
+          h("div", { class: "rule-cwd" }, CF.iconEl("folder"), h("span", { text: f.project + " · " + f.notes.length + " 条" }), h("span", { class: "sp" }),
+            btn("立即整理", () => memPost("consolidate", { dir: f.dir }, "已开始整理「" + f.project + "」"), "ghost")),
+          h("div", { class: "mdl-list" }, f.notes.map((n) => memNoteEl(f, n)))));
+      });
+      const log = mem.log || [];
+      if (log.length) {
+        out.push(h("div", { class: "set-t rule-h", text: "最近的操作" }));
+        out.push(h("div", {}, log.slice(0, 15).map(memLogEl)));
+      }
+      out.push(h("div", { class: "set-actions" }, btn("刷新", () => loadMem(), "ghost")));
+      out.push(note("记忆是 cc-free 配置目录下 projects\\<项目>\\memory 里的 .md 文件，只在这台电脑上。像密钥的内容不会被写进去。每次改动前都会备份（保留最近 30 次）。"));
+      return sec("memory", "记忆", ...out);
+    }
+
     async function loadPerm() {
       try { perm = await CF.api.get("/api/permissions"); permProblem = ""; }
       catch (e) { permProblem = e.message || "读取失败"; }
@@ -587,10 +694,12 @@
     }
 
     /* ---- the engine: versions side by side; a new one is installed next to the one in use, checked for free
-     * (real engine + fake model), and only then switched to by the user; the previous one stays for going back ---- */
-    let eg = null, egProblem = "", egLatest = null, egReport = null, egPoll = 0;
-    const EG_STEP = { start: "准备", install: "下载安装（约 400 MB）", baseline: "先检查现在的版本，作为对比基准", check: "检查新版本" };
-    const VERDICT = { pass: ["ok", "通过"], diffs: ["warn", "通过，有不同"], fail: ["bad", "没通过"] };
+     * (real engine + fake model) and switched to by itself when the check is clean; anything else waits for you. A version
+     * switched to is on trial (two failed starts in a row: back to the previous one by itself). DESIGN 9p, 9r ---- */
+    let eg = null, egProblem = "", egLatest = null, egReport = null, egPoll = 0, egBrief = null;
+    const EG_STEP = { start: "准备", install: "下载安装（约 400 MB）", baseline: "先检查现在的版本，作为对比基准", check: "检查新版本", switch: "切换" };
+    const VERDICT = { pass: ["ok", "通过"], diffs: ["warn", "需要看"], partial: ["warn", "局部没通过"], fail: ["bad", "没通过"] };
+    const TRIAL_STARTS = 3;
     async function loadEngine() {
       try { eg = await CF.api.get("/api/engine"); egProblem = ""; }
       catch (e) { egProblem = e.message || "读取失败"; }
@@ -599,6 +708,7 @@
       clearTimeout(egPoll);
       if (running && dlg.el.isConnected) egPoll = setTimeout(loadEngine, 2500);
       if (eg && eg.job && eg.job.finished && egReport && egReport.version === eg.job.version && !egReport.finished) showReport(eg.job.version);
+      if (ctx.engineChanged) ctx.engineChanged();
     }
     dlg.done.then(() => clearTimeout(egPoll));
     async function egLatestLoad(b) {
@@ -621,55 +731,122 @@
         title: "升级到 " + v + "？",
         text: "会从 npm 下载 Claude Code " + v + "（约 400 MB），装在 engines\\" + v + "，正在用的 " + (eg.active || "版本") + " 不受影响。"
           + "装好后自动做兼容检查：真的新引擎配假模型，免费、离线，不花 API 费用，大约 15–40 分钟。",
-        detail: "检查期间会临时多开一些引擎进程，电脑可能慢一点；可以随时停止。检查完不会自动切换，由你决定。"
+        detail: "检查结论是「通过」就自动切换（之后 3 次启动算试用，连续 2 次启动失败会自动退回 " + (eg.active || "现在的版本") + "）；"
+          + "「需要看」「局部没通过」「没通过」都会停下来给你看报告。检查期间电脑可能慢一点，可以随时停止。"
           + (eg.installed.some((i) => i.active && !i.check) ? "现在的版本还没检查过，会先检查它一遍，当作对比基准（时间大约翻倍，只有第一次需要）。" : ""),
         ok: "开始",
       });
-      if (ok) egPost("upgrade", { version: v }, "开始下载安装 " + v);
+      if (ok) egPost("upgrade", { version: v, auto: true }, "开始下载安装 " + v);
     }
-    async function egSwitch(i) {
+    async function egSwitch(i, degrade) {
       const rb = i.previous;
       const c = i.check || {};
+      const paused = (c.pauses || []);
       const ok = await CF.confirm({
-        title: (rb ? "回到 " : "切换到 ") + i.version + "？",
+        title: (rb ? "回到 " : "切换到 ") + i.version + (degrade ? "，并暂停部分功能" : "") + "？",
         text: (rb ? "" : c.summary ? "检查结果：" + c.summary + "。" : "")
-          + "切换后，新开的对话用 " + i.version + "；正开着的对话继续用原来的引擎，下次重启引擎时（重开、换模型、改压缩阈值等）换过去。",
-        detail: rb ? "" : "现在的 " + eg.active + " 会留着，随时可以一键回来。",
+          + "切换后，新开的对话用 " + i.version + "；正开着的对话继续用原来的引擎，下次重启引擎时换过去。",
+        detail: (degrade ? "这些功能会先藏起来，等 cc-free 适配好、重新检查通过后自动恢复：" + (paused.length ? paused.join("、") : "（没有能单独暂停的，相关功能可能出问题）") + "。" : "")
+          + (rb ? "" : "现在的 " + eg.active + " 会留着，随时可以一键回来；前 " + TRIAL_STARTS + " 次启动算试用，连续 2 次启动失败会自动退回。"),
         ok: rb ? "回到这个版本" : "切换",
       });
       if (!ok) return;
       if (rb) egPost("rollback", {}, "已回到 " + i.version);
-      else egPost("switch", { version: i.version }, "已切换到 " + i.version + "，新开的对话会用它");
+      else egPost("switch", { version: i.version, degrade: !!degrade }, "已切换到 " + i.version + "，新开的对话会用它");
     }
     async function showReport(v) {
       egReport = { version: v, busy: true };
+      egBrief = null;
       render(true);
       try { egReport = Object.assign({ version: v }, await CF.api.get("/api/engine/report?version=" + encodeURIComponent(v))); }
       catch (e) { egReport = { version: v, error: e.message || "读不到报告" }; }
       render(true);
     }
+    async function showBrief(v) {
+      try { egBrief = await CF.api.get("/api/engine/brief?version=" + encodeURIComponent(v)); }
+      catch (e) { egBrief = { error: e.message || "读不到修复说明" }; }
+      render(true);
+    }
+    function startOn(v) {
+      if (!ctx.startOn) return;
+      dlg.close(null);
+      ctx.startOn(v);
+      CF.toast("下一个新对话会用引擎 " + v + "，发出第一条消息就开始");
+    }
+    function diffList(title, rows, open) {
+      if (!rows || !rows.length) return null;
+      return h("details", open ? { open: "" } : {},
+        h("summary", { text: title + "（" + rows.length + " 处）" }),
+        h("pre", { class: "eg-pre", text: rows.map((r) => r.file + " · " + r.diff + (r.where && r.where.length ? "\n    用到它的：" + r.where.join("、") : "")).join("\n") }));
+    }
+    function nextSteps(r) {
+      const v = r.version, i = (eg.installed || []).find((x) => x.version === v) || { version: v, check: r };
+      const busy = eg.job && !eg.job.finished;
+      const items = [];
+      const failed = (r.steps || []).filter((s) => s.status === "fail");
+      if (failed.length && !busy) items.push(["先排除偶发：只重跑没通过的 " + failed.length + " 项，几分钟就有结果", btn("只重跑没通过的项", () => egPost("recheck", { version: v }, "开始重跑 " + v + " 没通过的项"), "ghost")]);
+      if (!i.active && ctx.startOn) items.push(["不切换，先用这个版本开一个对话真用一下（其它对话还用 " + eg.active + "）", btn("用 " + v + " 开一个对话", () => startOn(v), "ghost")]);
+      if (r.verdict === "partial" && !i.active && !busy) items.push(["只是局部功能有问题：切换过去，先暂停这些功能", btn("切换，暂停这些功能…", () => egSwitch(i, true), "ghost")]);
+      if (r.fix_brief) items.push(["让 cc-free 适配它：把修复说明交给 Claude（开一个新对话，粘贴进去说「按这个修」）", btn("修复说明", () => showBrief(v), "ghost")]);
+      const engineFault = failed.some((s) => s.fault === "engine");
+      if (r.verdict !== "pass" && !i.active) items.push([(engineFault ? "日志里有引擎自己崩溃的迹象，多半是引擎的毛病，" : "也可以") + "等下一个版本：跳过它，有更新的版本再提示你", btn(i.skipped ? "已跳过" : "跳过这个版本", () => egPost(i.skipped ? "unskip" : "skip", { version: v }, i.skipped ? "已取消跳过" : "以后不再提示 " + v), "ghost")]);
+      if (!items.length) return null;
+      return h("div", { class: "eg-next" }, h("div", { class: "set-t", text: "接下来可以" }),
+        items.map(([t, b], n) => h("div", { class: "eg-next-i" }, h("span", { text: (items.length > 1 ? "①②③④⑤"[n] + " " : "") + t }), b)));
+    }
+    function briefEl() {
+      if (!egBrief) return null;
+      if (egBrief.error) return note(egBrief.error, "warn");
+      const copy = btn("复制", async () => {
+        try { await navigator.clipboard.writeText(egBrief.text); CF.toast("已复制修复说明"); }
+        catch (e) { CF.toast("复制不了：" + (e.message || "浏览器不允许")); }
+      }, "ghost");
+      return h("div", { class: "eg-brief" },
+        h("div", { class: "eg-rep-h" }, h("b", { text: "修复说明" }), h("div", { class: "set-inline" }, copy, btn("收起", () => { egBrief = null; render(true); }, "ghost"))),
+        h("div", { class: "set-d", text: egBrief.path }),
+        h("pre", { class: "eg-pre", text: egBrief.text }));
+    }
     function reportEl() {
       const r = egReport;
       if (!r) return null;
-      const close = btn("收起", () => { egReport = null; render(true); }, "ghost");
+      const close = btn("收起", () => { egReport = null; egBrief = null; render(true); }, "ghost");
       if (r.busy) return h("div", { class: "eg-rep" }, note("正在读取报告…"));
       if (r.error) return h("div", { class: "eg-rep" }, note(r.error, "warn"), close);
       const ICON = { ok: "✓", fail: "✗", running: "…", pending: "·", skipped: "–" };
       const vd = VERDICT[r.verdict];
+      const k = r.diff_kinds || null;
+      const failed = (r.steps || []).filter((s) => s.status === "fail");
+      const hurt = [...new Set(failed.map((s) => s.covers).filter(Boolean))];
       return h("div", { class: "eg-rep" },
         h("div", { class: "eg-rep-h" }, h("b", { text: r.version + " 的检查报告" + (r.baseline ? "（对比 " + r.baseline + "）" : "") }), close),
-        r.summary ? h("p", { class: "eg-sum " + (vd ? vd[0] : ""), text: r.summary }) : null,
+        r.summary ? h("p", { class: "eg-sum " + (vd ? vd[0] : ""), text: (vd ? vd[1] + " · " : "") + r.summary }) : null,
+        hurt.length ? note("升级后这些功能会有问题：" + hurt.join("、") + "；其余功能正常。", r.verdict === "fail" ? "bad" : "warn") : null,
+        nextSteps(r),
+        briefEl(),
         h("ul", { class: "eg-steps" }, (r.steps || []).map((s) => h("li", { class: "eg-" + s.status },
           h("span", { class: "eg-i", text: ICON[s.status] || "·" }),
           h("span", { class: "eg-l", text: s.label }),
+          s.level ? h("span", { class: "eg-tag " + s.level, text: s.level === "core" ? "核心" : "局部" }) : null,
+          s.flaky ? h("span", { class: "eg-tag flaky", text: "偶发", title: "第一次没过，重跑通过" }) : null,
           s.secs != null ? h("span", { class: "eg-s", text: Math.round(s.secs) + " 秒" }) : null,
+          s.status === "fail" && s.covers ? h("div", { class: "eg-d", text: "影响：" + s.covers + (s.fault === "engine" ? "（日志里有引擎崩溃的迹象）" : "") }) : null,
           s.detail ? h("div", { class: "eg-d", text: s.detail }) : null))),
-        Object.keys(r.diffs || {}).length ? h("div", { class: "eg-diffs" },
-          h("div", { class: "set-t", text: "和现在的版本不同的地方" }),
-          Object.entries(r.diffs).map(([f, ds]) => h("details", {},
-            h("summary", { text: f + "（" + ds.length + " 处）" }),
-            h("pre", { class: "eg-pre", text: ds.join("\n") })))) : null,
-        note("详细日志在 engines\\checks\\" + r.version + "\\logs。检查不过的话，把这份报告给 Claude 看，照着改 cc-free 就能用上新版本。"));
+        k ? h("div", { class: "eg-diffs" },
+          (k.used.length + k.changed.length + k.unused.length + k.added.length) ? h("div", { class: "set-t", text: "和 " + (r.baseline || "现在的版本") + " 不同的地方" }) : null,
+          diffList("需要看：cc-free 用到的东西变了", k.used.concat(k.changed), true),
+          diffList("不影响 cc-free：去掉的东西 cc-free 没用到", k.unused, false)) :
+          Object.keys(r.diffs || {}).length ? h("div", { class: "eg-diffs" },
+            h("div", { class: "set-t", text: "和现在的版本不同的地方" }),
+            Object.entries(r.diffs).map(([f, ds]) => h("details", {},
+              h("summary", { text: f + "（" + ds.length + " 处）" }),
+              h("pre", { class: "eg-pre", text: ds.join("\n") })))) : null,
+        (r.brings && r.brings.length) ? h("details", { class: "eg-brings" },
+          h("summary", { text: "新版本带来的（" + r.brings.length + " 项，可以接进 cc-free 的新功能线索）" }),
+          h("ul", {}, r.brings.map((b) => h("li", {}, h("span", { text: b.what }), b.overlap ? h("span", { class: "eg-tag warn", text: "可能和 cc-free 的" + b.overlap + "重叠" }) : null)))) : null,
+        (r.deprecated && r.deprecated.length) ? h("details", {},
+          h("summary", { text: "引擎提示“已弃用”的用法（" + r.deprecated.length + " 条）" }),
+          h("pre", { class: "eg-pre", text: r.deprecated.join("\n") })) : null,
+        note("详细日志在 engines\\checks\\" + r.version + "\\logs。"));
     }
     function jobEl(j) {
       if (!j) return null;
@@ -677,18 +854,23 @@
       const steps = p.steps || [];
       const cur = p.current != null && steps[p.current] ? steps[p.current] : null;
       const done = steps.filter((s) => s.status === "ok" || s.status === "fail").length;
+      const what = (j.kind === "check" ? "检查 " : j.kind === "recheck" ? "重跑没通过的项 " : "升级到 ") + j.version;
       if (!j.finished) {
         const mins = Math.max(0, Math.round((Date.now() / 1000 - j.started) / 60));
         return h("div", { class: "eg-job" },
-          h("div", { class: "eg-job-h" }, h("span", { class: "spin" }), h("b", { text: (j.kind === "check" ? "检查 " : "升级到 ") + j.version }),
+          h("div", { class: "eg-job-h" }, h("span", { class: "spin" }), h("b", { text: what }),
             h("span", { class: "set-d", text: "已 " + mins + " 分钟" })),
           h("div", { text: EG_STEP[j.step] || j.step }),
           steps.length && j.step !== "install" ? h("div", { class: "eg-bar" }, h("i", { style: "width:" + Math.round(100 * done / steps.length) + "%" })) : null,
           cur ? h("div", { class: "set-d", text: (p.current + 1) + " / " + steps.length + " · " + cur.label }) : null,
           h("div", { class: "set-actions" }, btn("停止", () => egPost("cancel", {}, "已停止"), "ghost danger-text")));
       }
-      if (j.error) return h("div", { class: "eg-job" }, note((j.kind === "check" ? "检查 " : "升级到 ") + j.version + " 没有完成：" + j.error, "warn"));
-      return null;                                     // finished with a verdict: shown on the version's own row
+      if (j.error) return h("div", { class: "eg-job" }, note(what + " 没有完成：" + j.error, "warn"));
+      if (j.switched) return h("div", { class: "eg-job" }, note("检查通过，已自动切换到 " + j.version + "。新开的对话用它；前 " + TRIAL_STARTS + " 次启动算试用。", "ok"));
+      if (j.kind === "upgrade" && j.verdict && j.verdict !== "pass") return h("div", { class: "eg-job" },
+        note(j.version + " 的检查结论是「" + (VERDICT[j.verdict] || [0, j.verdict])[1] + "」，没有自动切换：看看报告里的「接下来可以」。", "warn"),
+        h("div", { class: "set-actions" }, btn("看报告", () => showReport(j.version), "primary")));
+      return null;
     }
     function verRow(i) {
       const c = i.check;
@@ -696,12 +878,16 @@
       const tag = i.active ? "正在用" : i.previous ? "上一个" : "";
       const acts = [];
       const busy = eg.job && !eg.job.finished;
-      if (!i.active && !busy && (i.previous || (c && c.verdict !== "fail"))) acts.push(btn(i.previous ? "回到这个版本…" : "切换到这个版本…", () => egSwitch(i), i.previous ? "ghost" : "primary"));
+      const can = c && (c.verdict === "pass" || c.verdict === "diffs");
+      if (!i.active && !busy && (i.previous || can)) acts.push(btn(i.previous ? "回到这个版本…" : "切换到这个版本…", () => egSwitch(i), i.previous ? "ghost" : "primary"));
+      if (!i.active && !busy && !i.previous && c && c.verdict === "partial") acts.push(btn("切换，暂停部分功能…", () => egSwitch(i, true), "ghost"));
       if (c) acts.push(btn("报告", () => showReport(i.version), "ghost"));
       if (!busy && !i.legacy) acts.push(btn(c ? "重新检查" : "检查", () => egPost("check", { version: i.version }, "开始检查 " + i.version), "ghost"));
       return h("div", { class: "eg-ver" },
         h("div", { class: "eg-ver-l" },
           h("code", { text: i.version }), tag ? h("span", { class: "state " + (i.active ? "ok" : "off"), text: tag }) : null,
+          i.bad ? h("span", { class: "state bad", text: "不建议", title: i.bad }) : null,
+          i.skipped ? h("span", { class: "state off", text: "已跳过" }) : null,
           h("span", { class: "set-d", text: c ? (vd ? vd[1] : c.verdict) + (c.finished ? " · " + CF.fullTime(c.finished * 1000) : "") : "还没检查过" })),
         h("div", { class: "set-inline" }, acts));
     }
@@ -709,28 +895,62 @@
       if (egProblem) return sec("engine", "引擎（Claude Code）", note("读不到引擎信息：" + egProblem, "warn"), btn("重试", () => { egProblem = ""; loadEngine(); }));
       if (!eg) return sec("engine", "引擎（Claude Code）", note("正在读取…"));
       const busy = eg.job && !eg.job.finished;
-      const out = [note("引擎版本是锁定的，不会自己更新。升级时新版本先装在旁边，用假模型免费检查一遍，你确认后才切换；上一个版本会留着，随时能回去。")];
+      const out = [note("引擎版本是锁定的，不会自己更新。升级时新版本先装在旁边，用假模型免费检查一遍：通过就自动切换，有问题就停下来给你看；上一个版本会留着，随时能回去。")];
       if (eg.legacy && eg.active) out.push(note("现在的引擎还在旧位置 app\\，cc-free 下次启动时会自动搬到 engines\\，搬好之后才能升级。如果重开后还是这样，说明当时有引擎在用它（比如终端里开着 cc-free.bat），关掉再重开 cc-free 就行。", "warn"));
       if (!eg.npm) out.push(note("没找到 npm：要升级的话先安装 Node.js（nodejs.org），再重开 cc-free。", "warn"));
+      if (eg.trial) out.push(note("试用中：" + eg.active + " 已正常启动 " + (eg.trial.starts || 0) + " / " + TRIAL_STARTS + " 次。连续 2 次启动失败会自动退回 " + (eg.previous || "上一个版本") + "。", "info"));
+      if (eg.paused && eg.paused.length) out.push(note("已暂停（等 cc-free 适配 " + eg.active + "）：" + eg.paused.map((x) => x.label).join("、") + "。切换到检查通过的版本后自动恢复。", "warn"));
+      if (ctx.nextEngine && ctx.nextEngine()) out.push(note("下一个新对话会用引擎 " + ctx.nextEngine() + "。", "info"));
       const L = egLatest;
       const chk = btn(L && L.busy ? "正在查…" : "检查更新", () => egLatestLoad(chk), "ghost");
       chk.disabled = !eg.npm || !!(L && L.busy);
-      let info = "去 npm 看看有没有新版本（免费，不用 key）";
+      let info = "去 npm 看看有没有新版本（免费，不用 key，只连 npm）";
       if (L && L.error) info = "查不了：" + L.error;
       else if (L && L.latest) info = L.newer && L.newer.length ? "npm 上最新是 " + L.latest + "，比现在的新 " + L.newer.length + " 个版本" : "已经是最新版本（" + L.latest + "）";
+      else if (eg.update) info = "有新版本 " + eg.update + "（" + (eg.prefs && eg.prefs.last_check ? CF.fullTime(eg.prefs.last_check * 1000) + " 查到" : "每天自动看一次") + "）";
       const log = h("a", { href: eg.changelog, target: "_blank", rel: "noopener noreferrer", text: "更新日志" });
       out.push(row("现在用的版本", "", h("code", { text: "Claude Code " + (eg.active || "（没有安装）") })));
       out.push(row("检查更新", info, h("div", { class: "set-inline" }, log, chk)));
-      if (L && L.latest && L.newer && L.newer.length && !busy && !(eg.legacy && eg.active) && !eg.installed.some((i) => i.version === L.latest)) {
-        out.push(h("div", { class: "set-actions" }, btn("升级到 " + L.latest + "…", () => egUpgrade(L.latest), "primary")));
+      out.push(row("每天自动看一次新版本", "只问 npm 有没有新版本，有的话设置按钮上出一个小点；不下载、不连 Anthropic",
+        seg([["on", "打开"], ["off", "关闭"]], eg.prefs && eg.prefs.auto_check === false ? "off" : "on", (v) => egPost("prefs", { auto_check: v === "on" }))));
+      const target = (L && L.latest && L.newer && L.newer.length) ? L.latest : eg.update;
+      if (target && !busy && !(eg.legacy && eg.active) && !eg.installed.some((i) => i.version === target)) {
+        const skipped = eg.prefs && (eg.prefs.skip || []).includes(target);
+        out.push(h("div", { class: "set-actions" }, btn("升级到 " + target + "…", () => egUpgrade(target), "primary"),
+          skipped ? null : btn("跳过这个版本", () => egPost("skip", { version: target }, "以后不再提示 " + target), "ghost")));
       }
       out.push(jobEl(eg.job));
+      if (eg.unknown && eg.unknown.length) out.push(note("这次运行中，引擎发来过 cc-free 不认识的：" + eg.unknown.map((u) => u.kind + " " + u.name).join("、") + "（已安全忽略或回绝；可能是新功能的线索）", "info"));
       if (eg.installed.length) {
         out.push(h("div", { class: "set-t rule-h", text: "装在这台电脑上的版本" }));
         eg.installed.forEach((i) => out.push(verRow(i)));
       }
       out.push(reportEl());
       return sec("engine", "引擎（Claude Code）", ...out);
+    }
+
+    /* ---- privacy: the engine's internet traffic goes through the gateway's egress guard (DESIGN 9r) ---- */
+    let pv = null;
+    async function loadPrivacy() {
+      try { pv = await CF.api.get("/api/privacy"); } catch (e) { pv = { error: e.message || "读取失败" }; }
+      render(true);
+    }
+    function privacySec() {
+      const head = note("引擎的每个外网连接都要经过本地网关里的「出网守门」：连 Anthropic（anthropic.com、claude.ai、claude.com）和引擎自带的遥测、更新下载的一律挡下，其它网站原样放行（不解密、不记内容）。守门没开，引擎就不启动。");
+      if (!pv) return sec("privacy", "隐私：不连 Anthropic", head, note("正在读取…"));
+      if (pv.error) return sec("privacy", "隐私：不连 Anthropic", head, note("读不到守门状态：" + pv.error, "warn"));
+      const g = pv.egress;
+      const out = [head];
+      if (!g || !g.on) out.push(note("运行中的网关没有出网守门（旧版本）：新对话的引擎不会启动。请在「本地网关」里重启网关。", "bad"));
+      else {
+        out.push(row("出网守门", "127.0.0.1:" + g.port + " · 挡下的域名 " + (g.domains || []).length + " 个（gateway\\egress.json 可以加）",
+          h("span", { class: "state ok", text: "已开启" })));
+        out.push(row("已拦截", g.blocked ? "最近：" + (g.recent || []).slice(0, 3).map((r) => r.host + "（" + r.n + " 次，" + CF.when(r.last * 1000) + "）").join("、") : "网关这次启动以来，引擎没有试过连 Anthropic 或遥测",
+          h("b", { text: String(g.blocked || 0) + " 次" })));
+        if (g.problem) out.push(note(g.problem, "warn"));
+      }
+      out.push(note("模型请求只发给你自己的服务商；引擎的新版本只从 npm 下载（npm 不属于 Anthropic）。每次升级检查都会实测新版本有没有连外网，连了就不让切换。", "info"));
+      return sec("privacy", "隐私：不连 Anthropic", ...out);
     }
 
     function build() {
@@ -757,6 +977,7 @@
 
       out.push(...modelSecs());
       out.push(connSec());
+      out.push(memSec());
 
       if (gw) {
         const go = btn("检查 / 启动网关", async () => {
@@ -776,6 +997,7 @@
       }
 
       out.push(engineSec());
+      out.push(privacySec());
 
       const eng = ctx.engine();
       out.push(sec("about", "关于",
@@ -793,7 +1015,9 @@
     loadPerm();
     loadModels();
     loadConn();
+    loadMem();
     loadEngine();
+    loadPrivacy();
     if (focusSection && /^[a-z]+$/.test(focusSection)) {
       focusUntil = Date.now() + 2500;
       const stop = () => { focusUntil = 0; };          // the user scrolls or clicks: leave the position to them

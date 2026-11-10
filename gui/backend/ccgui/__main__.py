@@ -91,6 +91,8 @@ def engine_layout(cfg):
             gone = e.prune()
             if gone:
                 print("engines: deleted old versions %s" % gone, file=sys.stderr, flush=True)
+        # 9r: once a day, ask npm (only npm) whether a newer version exists - the page shows a small hint
+        threading.Thread(target=e.daily_check, daemon=True, name="engine-look").start()
     except Exception as x:                      # noqa: BLE001
         print("engines: %s: %s" % (type(x).__name__, x), file=sys.stderr, flush=True)
 

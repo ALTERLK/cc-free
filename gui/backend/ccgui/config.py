@@ -49,6 +49,8 @@ class Config:
     python: str = sys.executable
     connector_urls: dict = field(default_factory=dict)     # G8 tests: {connector id: base url of a fake MCP server}
     computer_args: list = field(default_factory=list)      # G9 tests: extra computer_mcp.py arguments (a fake desktop)
+    memory_helper: bool = True                   # the memory helper (memory.py); tests that count model requests turn it off
+    memory_complete: Optional[object] = None     # tests: a fake memory model (profile, system, user, purpose) -> {ok, text, usage}
 
     def __post_init__(self):
         r = self.root

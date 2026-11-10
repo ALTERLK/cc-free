@@ -10,6 +10,11 @@ An upgrade never touches the version in use: the new one is installed next to it
 (gui\\tools\\engine_check.py), and only a click switches. New conversations then start on the new engine; conversations
 already open keep the engine they run on until it restarts. The previous version stays installed, so going back is one
 click as well; older ones are deleted. The engine's own auto-updater is off (cc-free.ps1), so versions change only here.
+
+DESIGN 9r on top: a version switched to is on trial for its first TRIAL_STARTS engine starts - TRIAL_FAILS failed starts in
+a row and cc-free goes back to the previous version by itself and marks this one "不建议"; a version whose check failed
+only in partial features can be switched to with those features paused (active.json "paused"); engines\\state.json keeps
+the skipped / not-recommended versions and the once-a-day look at npm for a newer version.
 """
 import json
 import os
@@ -26,6 +31,9 @@ VERSION_RE = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,6}$")
 CLAUDE_CMD = os.path.join("node_modules", ".bin", "claude.cmd")
 NPM_TIMEOUT = 60                 # npm view
 INSTALL_TIMEOUT = 1800           # npm install (about 400 MB)
+TRIAL_STARTS = 3                 # engine starts a newly switched-to version must get through
+TRIAL_FAILS = 2                  # failed starts in a row that send cc-free back to the previous version
+CHECK_EVERY = 24 * 3600          # the look at npm for a newer version, at most this often
 
 
 class EngineError(Exception):
@@ -101,9 +109,11 @@ class Engines:
         self.dir = os.path.join(self.root, "engines")
         self.active_file = os.path.join(self.dir, "active.json")
         self.checks = os.path.join(self.dir, "checks")
+        self.prefs_file = os.path.join(self.dir, "state.json")
         self.legacy = os.path.join(self.root, "app")
         self._npm = npm
         self._run = run
+        self._mu = threading.RLock()
 
     # ---------------------------------------------------------------- what is installed
     def path(self, v):
@@ -130,8 +140,11 @@ class Engines:
         d = _read_json(self.active_file)
         if d is not None:
             a, p = d.get("active"), d.get("previous")
-            return {"active": a if valid(a) else None, "previous": p if valid(p) and p != a else None, "legacy": False}
-        return {"active": self.legacy_version(), "previous": None, "legacy": True}
+            t = d.get("trial") if isinstance(d.get("trial"), dict) and d["trial"].get("version") == a else None
+            paused = [x for x in (d.get("paused") or []) if isinstance(x, str)]
+            return {"active": a if valid(a) else None, "previous": p if valid(p) and p != a else None, "legacy": False,
+                    "trial": t, "paused": paused}
+        return {"active": self.legacy_version(), "previous": None, "legacy": True, "trial": None, "paused": []}
 
     def active(self):
         return self.state()["active"]
@@ -178,13 +191,101 @@ class Engines:
         vers = self.installed()
         if st["legacy"] and st["active"] and st["active"] not in vers:
             vers = [st["active"]] + vers
+        pr = self.prefs()
         for v in vers:
             r = self.report(v) or {}
             out.append({"version": v, "active": v == st["active"], "previous": v == st["previous"],
-                        "legacy": st["legacy"] and v == st["active"],
-                        "check": {k: r.get(k) for k in ("verdict", "finished", "baseline", "summary")} if r.get("finished") else None})
+                        "legacy": st["legacy"] and v == st["active"], "bad": pr["bad"].get(v), "skipped": v in pr["skip"],
+                        "check": {k: r.get(k) for k in ("verdict", "finished", "baseline", "summary", "pauses")}
+                        if r.get("finished") else None})
         return {"active": st["active"], "previous": st["previous"], "legacy": st["legacy"], "installed": out,
+                "trial": st["trial"], "paused": st["paused"], "update": self.update_hint(),
+                "prefs": {k: pr[k] for k in ("auto_check", "last_check", "latest", "skip")},
                 "npm": bool(self.npm()), "package": PACKAGE, "changelog": CHANGELOG}
+
+    # ---------------------------------------------------------------- skipped / not recommended / the daily look at npm
+    def prefs(self):
+        d = _read_json(self.prefs_file) or {}
+        bad = d.get("bad") if isinstance(d.get("bad"), dict) else {}
+        return {"skip": [v for v in (d.get("skip") or []) if valid(v)], "bad": {k: str(v) for k, v in bad.items() if valid(k)},
+                "auto_check": d.get("auto_check", True) is not False, "last_check": d.get("last_check"),
+                "latest": d.get("latest") if valid(d.get("latest")) else None}
+
+    def _set_prefs(self, **kw):
+        with self._mu:
+            d = _read_json(self.prefs_file) or {}
+            d.update(kw)
+            os.makedirs(self.dir, exist_ok=True)
+            _write_json(self.prefs_file, d)
+            return self.prefs()
+
+    def skip(self, v, on=True):
+        """"跳过这个版本": the newer-version hint stays quiet about v (a later version is offered again)."""
+        _check_version(v)
+        cur = [x for x in self.prefs()["skip"] if x != v]
+        return self._set_prefs(skip=sorted(cur + ([v] if on else []), key=vkey)[-20:])
+
+    def mark_bad(self, v, why):
+        pr = self.prefs()
+        pr["bad"][_check_version(v)] = why
+        return self._set_prefs(bad=pr["bad"])
+
+    def set_auto_check(self, on):
+        return self._set_prefs(auto_check=bool(on))
+
+    def update_hint(self):
+        """The newer version worth offering, from the last look at npm: newer than the one in use, not skipped, not marked
+        not recommended. -> version or None."""
+        pr, act = self.prefs(), self.active()
+        v = pr["latest"]
+        if not (v and act and valid(act) and vkey(v) > vkey(act)) or v in pr["skip"] or v in pr["bad"]:
+            return None
+        return v
+
+    def daily_check(self, now=None):
+        """At most once every CHECK_EVERY seconds (and only with auto_check on): ask npm for the latest version. Only
+        npm is asked, never anything of Anthropic's. -> the hint (update_hint), never raises."""
+        now = time.time() if now is None else now
+        pr = self.prefs()
+        if not pr["auto_check"] or not self.npm() or (pr["last_check"] and now - pr["last_check"] < CHECK_EVERY):
+            return self.update_hint()
+        try:
+            info = self.latest()
+            self._set_prefs(last_check=now, latest=info.get("latest"))
+        except EngineError:
+            self._set_prefs(last_check=now)
+        return self.update_hint()
+
+    # ---------------------------------------------------------------- the trial of a newly switched-to version
+    def record_start(self, v, ok):
+        """An engine of version v finished starting (ok) or died before it was ready (not ok). Only the version on trial
+        counts. -> a sentence for the conversation when cc-free went back to the previous version, else None."""
+        if not valid(v):
+            return None
+        with self._mu:
+            d = _read_json(self.active_file) or {}
+            t = d.get("trial")
+            if not isinstance(t, dict) or t.get("version") != v or d.get("active") != v:
+                return None
+            if ok:
+                t["starts"] = int(t.get("starts") or 0) + 1
+                t["fails"] = 0
+                if t["starts"] >= TRIAL_STARTS:
+                    d.pop("trial", None)
+                else:
+                    d["trial"] = t
+                _write_json(self.active_file, d)
+                return None
+            t["fails"] = int(t.get("fails") or 0) + 1
+            prev = d.get("previous")
+            if t["fails"] < TRIAL_FAILS or not (valid(prev) and self.is_installed(prev)):
+                d["trial"] = t
+                _write_json(self.active_file, d)
+                return None
+            self.mark_bad(v, "连续 %d 次没能启动，已自动退回 %s" % (t["fails"], prev))
+            _write_json(self.active_file, {"active": prev, "previous": v})
+        return "引擎 %s 连续 %d 次没能启动，cc-free 已自动退回 %s（这个版本已标成“不建议”）。再开一次对话就是 %s。" % (
+            v, TRIAL_FAILS, prev, prev)
 
     # ---------------------------------------------------------------- npm
     def npm(self):
@@ -273,8 +374,10 @@ class Engines:
         return self.path(v)
 
     # ---------------------------------------------------------------- switching
-    def activate(self, v):
-        """Point active.json at an installed version; the one in use so far becomes "previous". -> the new state."""
+    def activate(self, v, trial=True, paused=None):
+        """Point active.json at an installed version; the one in use so far becomes "previous". A version switched to
+        is on trial (record_start), unless it is the previous one (going back); paused = capabilities to switch off
+        (a version whose check failed in those features only). -> the new state."""
         _check_version(v)
         if not self.is_installed(v):
             raise EngineError("not_installed", "版本 %s 没有安装" % v, 404)
@@ -284,16 +387,42 @@ class Engines:
         if st["legacy"] and st["active"]:
             raise EngineError("legacy", "原来的引擎还在 app\\ 里，cc-free 下次启动时会搬到 engines\\：重开 cc-free 后再切换", 409)
         prev = st["active"] if st["active"] and st["active"] != v else st["previous"]
-        os.makedirs(self.dir, exist_ok=True)
-        _write_json(self.active_file, {"active": v, "previous": prev} if prev and prev != v else {"active": v})
+        back = v == st["previous"]
+        doc = {"active": v, "previous": prev} if prev and prev != v else {"active": v}
+        if trial and not back and st["active"] and st["active"] != v:
+            doc["trial"] = {"version": v, "starts": 0, "fails": 0, "since": time.time()}
+        if paused:
+            doc["paused"] = sorted({str(x) for x in paused})
+        with self._mu:
+            os.makedirs(self.dir, exist_ok=True)
+            _write_json(self.active_file, doc)
         self.prune()
         return self.state()
+
+    def switch(self, v, degrade=False, force=False):
+        """A switch by the rules (DESIGN 9p, 9r), for the page and upgrade-engine.bat alike: the previous version (going
+        back) always; else only a checked one. "fail" (a core feature or a flag cc-free uses is broken) never; "partial"
+        only with degrade, which pauses the features that failed; force skips the check, never a "fail"."""
+        st = self.state()
+        if v == st["previous"] and self.is_installed(v):
+            return self.activate(v, trial=False)
+        r = self.report(v) if valid(v) and self.is_installed(v) else None
+        verdict = (r or {}).get("verdict") if (r or {}).get("finished") else None
+        if verdict == "fail":
+            raise EngineError("check_failed", "这个版本的核心检查没通过，不能切换：" + (r.get("summary") or ""), 409)
+        if verdict is None and not force:
+            raise EngineError("unchecked", "这个版本还没检查过：先检查，再切换", 409)
+        if verdict == "partial":
+            if not degrade and not force:
+                raise EngineError("partial", "这个版本有局部功能没通过：要切换的话，那些功能会先暂停（%s）" % (r.get("summary") or ""), 409)
+            return self.activate(v, paused=r.get("pauses") or [])
+        return self.activate(v)
 
     def rollback(self):
         st = self.state()
         if not st["previous"]:
             raise EngineError("no_previous", "没有可以回到的上一个版本", 409)
-        return self.activate(st["previous"])
+        return self.activate(st["previous"], trial=False)
 
     def prune(self):
         """Delete versions OLDER than both the active and the previous one (and their checks), plus leftovers of a stopped
@@ -302,6 +431,7 @@ class Engines:
         st = self.state()
         keep = {v for v in (st["active"], st["previous"]) if v}
         floor = min((vkey(v) for v in keep), default=None)
+        bad = self.prefs()["bad"]                      # a not-recommended version stays until a newer one is in use
         gone = []
         try:
             names = os.listdir(self.dir)
@@ -313,6 +443,8 @@ class Engines:
                 shutil.rmtree(p, ignore_errors=True)
                 continue
             if not valid(n) or n in keep or floor is None or vkey(n) >= floor or not os.path.isdir(p):
+                continue
+            if n in bad and st["active"] and vkey(st["active"]) <= vkey(n):
                 continue
             trash = os.path.join(self.dir, ".trash-%s-%d" % (n, int(time.time() * 1000)))
             try:
@@ -363,10 +495,10 @@ class Job:
         self.mu = threading.Lock()
         self.thread = None
 
-    def _default_check_cmd(self, v, baseline, out):
+    def _default_check_cmd(self, v, baseline, out, rerun=False):
         tool = os.path.join(self.e.root, "gui", "tools", "engine_check.py")
         cmd = [_python(), "-I", "-X", "utf8", tool, "--version", v, "--out", out]
-        return cmd + (["--baseline", baseline] if baseline else [])
+        return cmd + (["--baseline", baseline] if baseline else []) + (["--rerun-failed"] if rerun else [])
 
     def view(self):
         with self.mu:
@@ -406,14 +538,17 @@ class Job:
         except OSError:
             pass
 
-    def start(self, kind, v):
-        """kind: "upgrade" (install + checks) or "check" (just the check of an installed version)."""
+    def start(self, kind, v, auto=False):
+        """kind: "upgrade" (install + checks), "check" (just the check of an installed version) or "recheck" (only the
+        steps that failed last time). auto: an upgrade whose check says "pass" is switched to right away (DESIGN 9r)."""
         _check_version(v)
-        if kind not in ("upgrade", "check"):
+        if kind not in ("upgrade", "check", "recheck"):
             raise EngineError("bad_kind", "不认识的任务")
+        if kind == "recheck" and not (self.e.report(v) or {}).get("finished"):
+            raise EngineError("no_report", "这个版本还没有检查报告：先完整检查一次", 409)
         if self.busy():
             raise EngineError("busy", "已经有一个升级任务在进行", 409)
-        if kind == "check" and not self.e.is_installed(v):
+        if kind in ("check", "recheck") and not self.e.is_installed(v):
             raise EngineError("not_installed", "版本 %s 没有安装" % v, 404)
         if kind == "upgrade" and v == self.e.active():
             raise EngineError("same", "现在用的就是 %s" % v, 409)
@@ -425,8 +560,8 @@ class Job:
         with self.mu:
             self.cancelled = False
             self.state = {"kind": kind, "version": v, "step": "start", "started": time.time(), "finished": None,
-                          "ok": None, "error": None, "verdict": None}
-        self.thread = threading.Thread(target=self._run, args=(kind, v), name="engine-job", daemon=True)
+                          "ok": None, "error": None, "verdict": None, "auto": bool(auto), "switched": False}
+        self.thread = threading.Thread(target=self._run, args=(kind, v, bool(auto)), name="engine-job", daemon=True)
         self.thread.start()
         return self.view()
 
@@ -444,14 +579,16 @@ class Job:
         with self.mu:
             self.state.update(kw)
 
-    def _check(self, v, baseline):
+    def _check(self, v, baseline, rerun=False):
         out = os.path.join(self.e.checks, v)
-        shutil.rmtree(out, ignore_errors=True)
-        os.makedirs(out)
+        if not rerun:
+            shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out, exist_ok=True)
         self._set(check_out=out)
-        log = open(os.path.join(out, "check.log"), "w", encoding="utf-8")
+        log = open(os.path.join(out, "check.log"), "a" if rerun else "w", encoding="utf-8")
+        cmd = self.check_cmd(v, baseline, out, rerun=True) if rerun else self.check_cmd(v, baseline, out)
         try:
-            p = subprocess.Popen(self.check_cmd(v, baseline, out), stdout=log, stderr=subprocess.STDOUT, cwd=self.e.root,
+            p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=self.e.root,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self._own(p)
             code = p.wait()
@@ -464,7 +601,7 @@ class Job:
             raise EngineError("check_crashed", "兼容检查没有跑完（退出码 %s），详情见 %s" % (code, os.path.join(out, "check.log")), 500)
         return r
 
-    def _run(self, kind, v):
+    def _run(self, kind, v, auto=False):
         try:
             if kind == "upgrade" and not self.e.is_installed(v):
                 self._set(step="install")
@@ -474,12 +611,19 @@ class Job:
                     raise EngineError("cancelled", "已停止")
             act = self.e.active()
             base = act if act and act != v and self.e.is_installed(act) else None
-            if base and not self._has_results(base):
+            if kind == "recheck":
+                base = (self.e.report(v) or {}).get("baseline") or base
+            elif base and not self._has_results(base):
                 self._set(step="baseline", baseline=base)             # the version in use has never been checked here
                 self._check(base, None)
             self._set(step="check", baseline=base)
-            r = self._check(v, base)
+            r = self._check(v, base, rerun=kind == "recheck")
             self._set(verdict=r.get("verdict"), summary=r.get("summary"), ok=r.get("verdict") in ("pass", "diffs"))
+            if auto and kind == "upgrade" and r.get("verdict") == "pass" and not self.cancelled:
+                self._set(step="switch")
+                self._unlock()                       # activate refuses while a job holds the lock
+                self.e.activate(v)
+                self._set(switched=True)
         except EngineError as e:
             self._set(ok=False, error=e.message, code=e.code)
         except Exception as e:                     # noqa: BLE001 - reported on the page

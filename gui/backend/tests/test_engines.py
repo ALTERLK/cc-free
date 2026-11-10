@@ -41,14 +41,46 @@ print("added 2 packages")
 '''
 
 
+def base(st):
+    return {k: st[k] for k in ("active", "previous", "legacy")}
+
+
 def fake_engine(folder, v):
     mod = os.path.join(folder, "node_modules")
     os.makedirs(os.path.join(mod, ".bin"), exist_ok=True)
     os.makedirs(os.path.join(mod, "@anthropic-ai", "claude-code", "bin"), exist_ok=True)
     with open(os.path.join(mod, ".bin", "claude.cmd"), "w") as f:
-        f.write("@echo ENGINE=%s %%*\n" % v)
+        f.write("@echo PROXY=%%HTTPS_PROXY%%\n@echo ENGINE=%s %%*\n" % v)
     with open(os.path.join(mod, "@anthropic-ai", "claude-code", "package.json"), "w") as f:
         json.dump({"name": "@anthropic-ai/claude-code", "version": v}, f)
+
+
+class FakeGateway:
+    """Answers the one question cc-free.ps1 asks the gateway before it starts an engine: where is the egress guard."""
+
+    def __init__(self, token, guard_port=4567):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                ok = self.path == "/_egress" and self.headers.get("authorization") == "Bearer " + token
+                b = json.dumps({"port": guard_port}).encode() if ok else b"{}"
+                self.send_response(200 if ok else 401)
+                self.send_header("content-length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
 
 
 def make_npm(d):
@@ -80,14 +112,14 @@ class Layout(unittest.TestCase):
         self.e = Engines(self.root, npm=make_npm(self.root))
 
     def test_the_original_install_moves_to_engines(self):
-        self.assertEqual(self.e.state(), {"active": None, "previous": None, "legacy": True})
+        self.assertEqual(base(self.e.state()), {"active": None, "previous": None, "legacy": True})
         fake_engine(os.path.join(self.root, "app"), "2.1.328")
         self.assertEqual(self.e.state()["active"], "2.1.328")
         self.assertTrue(self.e.view()["installed"][0]["legacy"])
         self.assertEqual(self.e.migrate_legacy(), {"moved": True, "version": "2.1.328"})
         self.assertFalse(os.path.exists(os.path.join(self.root, "app")))
         self.assertTrue(self.e.is_installed("2.1.328"))
-        self.assertEqual(self.e.state(), {"active": "2.1.328", "previous": None, "legacy": False})
+        self.assertEqual(base(self.e.state()), {"active": "2.1.328", "previous": None, "legacy": False})
         self.assertEqual(self.e.migrate_legacy()["why"], "already")
 
     def test_switching_going_back_and_old_versions_go(self):
@@ -95,7 +127,7 @@ class Layout(unittest.TestCase):
             fake_engine(self.e.path(v), v)
         os.makedirs(os.path.join(self.e.checks, "1.0.1"))
         os.makedirs(os.path.join(self.e.dir, ".staging-1.0.9"))
-        self.assertEqual(self.e.activate("1.0.1"), {"active": "1.0.1", "previous": None, "legacy": False})
+        self.assertEqual(base(self.e.activate("1.0.1")), {"active": "1.0.1", "previous": None, "legacy": False})
         self.assertEqual(self.e.activate("1.0.2")["previous"], "1.0.1")
         st = self.e.activate("1.0.3")
         self.assertEqual((st["active"], st["previous"]), ("1.0.3", "1.0.2"))
@@ -250,12 +282,18 @@ class Launcher(unittest.TestCase):
     def setUpClass(cls):
         cls.root = tempfile.mkdtemp(prefix="eng-ps-", dir=RUN)
         shutil.copy(os.path.join(ROOT, "cc-free.ps1"), cls.root)
-        with open(os.path.join(cls.root, "endpoint.env"), "w") as f:
-            f.write("BASE_URL=http://127.0.0.1:9\nAUTH_TOKEN=local-test\nMODEL=m\nALLOWED_HOSTS=127.0.0.1\n")
+        cls.gw = FakeGateway("local-test")
+        cls.write_env(cls.gw.port)
         os.makedirs(os.path.join(cls.root, "home"))
 
     @classmethod
+    def write_env(cls, port):
+        with open(os.path.join(cls.root, "endpoint.env"), "w") as f:
+            f.write("BASE_URL=http://127.0.0.1:%d\nAUTH_TOKEN=local-test\nMODEL=m\nALLOWED_HOSTS=127.0.0.1\n" % port)
+
+    @classmethod
     def tearDownClass(cls):
+        cls.gw.close()
         shutil.rmtree(cls.root, ignore_errors=True)
 
     def launch(self, engine=None):
@@ -282,6 +320,19 @@ class Launcher(unittest.TestCase):
         self.assertIn("ENGINE=2.1.332 --hello", self.launch())
         self.assertIn("the engine version is not valid", self.launch("..\\app"))
         self.assertIn("the engine is not installed", self.launch("3.0.0"))
+
+    def test_egress_guard(self):
+        fake_engine(Engines(self.root).path("2.1.400"), "2.1.400")
+        out = self.launch("2.1.400")
+        self.assertIn("PROXY=http://127.0.0.1:4567", out, "the engine's internet traffic goes through the guard")
+        self.assertIn("ENGINE=2.1.400 --hello", out)
+        self.write_env(9)                                   # nothing listens there: no guard, no engine
+        try:
+            out = self.launch("2.1.400")
+        finally:
+            self.write_env(self.gw.port)
+        self.assertIn("egress guard does not answer", out)
+        self.assertNotIn("ENGINE=", out)
 
 
 class Api(unittest.TestCase):

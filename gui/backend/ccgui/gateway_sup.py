@@ -48,11 +48,19 @@ class GatewaySupervisor:
     def _ours_alive(self):
         return bool(self.proc) and self.proc.poll() is None
 
+    def _egress_problem(self):
+        """None when the running gateway has its egress guard (DESIGN 9r), else a sentence: an older gateway has none,
+        and cc-free.ps1 then refuses to start an engine."""
+        st = GatewayClient(self.cfg).status()
+        if st is not None and not (st.get("egress") or {}).get("on"):
+            return "运行中的网关是旧版本，没有出网守门，引擎不会启动：请重启网关（设置 → 本地网关 → 重启网关）"
+        return None
+
     def ensure(self, wait=15.0):
         """Make sure the gateway answers. Returns the status dict; never raises."""
         with self._lock:
             if probe(self.port):
-                self.last_error = None
+                self.last_error = self._egress_problem()
                 return self.status()
             if not os.path.isfile(self.cfg.gateway_script):
                 self.last_error = "找不到网关脚本"

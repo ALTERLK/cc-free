@@ -1353,8 +1353,9 @@
     try {
       /* request_id: if the answer is lost and the request goes out again, the backend hands back the same conversation */
       const snap = await CF.api.postRetry("/api/sessions", { profile: S.profile || undefined, mode: S.mode, incognito: S.incog || undefined,
-        effort: curEffort(), connectors: S.conns || undefined, request_id: CF.uuid() });
+        effort: curEffort(), connectors: S.conns || undefined, engine: S.nextEngine || undefined, request_id: CF.uuid() });
       S.conns = null;                                                    // the next new conversation starts from the defaults again
+      if (S.nextEngine) { CF.toast("这个对话用引擎 " + S.nextEngine + "（试用，其它对话不受影响）"); S.nextEngine = ""; renderEngineHint(); }
       const created = newLive(snap);
       CF.rememberEffort(created.id, snap.effort);
       if (created.incognito) {
@@ -2174,6 +2175,9 @@
       ensureGateway: async () => { const st = await CF.api.post("/api/gateway/ensure", {}); await refresh(); return st; },
       onHistory: () => scheduleHistory(0),
       engine: () => { const ls = act(); return ls && ls.info && ls.info.version ? ls.info.version : ""; },
+      startOn(v) { S.nextEngine = v || ""; renderEngineHint(); goHome(); requestAnimationFrame(() => { autosize(); input.focus({ preventScroll: true }); }); },   // 9r: one conversation on another version
+      nextEngine: () => S.nextEngine || "",
+      engineChanged: loadEngineInfo,
       quit: quitApp,
     }, section);
   }
@@ -2267,6 +2271,32 @@
     setTimeout(poll, 3000);
   }
 
+  /* 9r: what the engine in use can not carry right now (features paused for it) and whether npm has a newer version
+   * (the backend looks once a day, only at npm). Paused features: every control marked for it is hidden (app.css). */
+  async function loadEngineInfo() {
+    let eg = null;
+    try { eg = await CF.api.get("/api/engine"); } catch (e) { return; }
+    S.engineInfo = eg;
+    const off = new Set((eg.paused || []).map((x) => x.id));
+    for (const c of document.body.classList) if (c.startsWith("cap-off-") && !off.has(c.slice(8))) document.body.classList.remove(c);
+    off.forEach((id) => document.body.classList.add("cap-off-" + id));
+    const b = $("btnSettings");
+    b.classList.toggle("has-dot", !!eg.update);
+    b.title = eg.update ? "设置 · 有新的引擎版本 " + eg.update : "设置";
+  }
+  function renderEngineHint() {
+    let el = $("nextEngine");
+    if (!S.nextEngine) { if (el) el.remove(); return; }
+    if (!el) {
+      el = h("div", { id: "nextEngine", class: "next-engine" });
+      composer.insertBefore(el, input);
+    }
+    const x = h("button", { class: "link", type: "button", text: "取消" });
+    x.addEventListener("click", () => { S.nextEngine = ""; renderEngineHint(); });
+    el.replaceChildren(h("span", { text: "下一个新对话用引擎 " + S.nextEngine + "（试用，不影响其它对话）" }), x);
+  }
+  setInterval(() => { if (!S.fatal && !document.hidden) loadEngineInfo(); }, 30 * 60 * 1000);
+
   window.CF.app = { S, openSession, openHistory, goHome, send, stop, act, refresh, input, loadHistory, openSettings, exportConv, pickMode, cycleMode };
-  boot();
+  boot().then(loadEngineInfo);
 })();

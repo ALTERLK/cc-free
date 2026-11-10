@@ -18,6 +18,8 @@ Directives in the user's text drive it:
                             an immediate "async_launched" result, "mock-done"; SECONDS later task_notification, then a turn
                             of the engine's own (init, no echo) that answers "noted"
   [[chain]]                 answer "chain: A | B | ..." - the heads of your messages the model would see (G6 tests)
+  [[strange]]               send a control_request of a kind no host knows, answer "strange: <subtype of the host's
+                            answer>" or "strange: no answer" after 5 s (DESIGN 9r)
   [[images]]                answer "images: N" - how many image blocks the message carried (G7)
   [[effort]]                answer "effort: <level>" - the effort level the next request would carry (--effort /
                             apply_flag_settings, G7)
@@ -777,7 +779,9 @@ def turn(text, u=None):
     emit({"type": "system", "subtype": "init", "cwd": CWD, "session_id": SESSION, "model": STATE["model"], "permissionMode": STATE["mode"],
           "tools": [] if TOOLS_OFF else ["Bash", "Edit", "Read", "Write", "Glob", "Grep"], "claude_code_version": "mock",
           "mcp_servers": [], "mock_args": ARGS, "mock_env_profile": os.environ.get("CC_FREE_PROFILE"),
-          "mock_settings": SETTINGS, "mock_session_rules": list(SESSION_RULES), "uuid": uid()})
+          "mock_settings": SETTINGS, "mock_session_rules": list(SESSION_RULES), "uuid": uid(),
+          # like the real engine: its auto-memory folder (only when the mock keeps transcripts)
+          **({"memory_paths": {"auto": os.path.join(HOME, "projects", project_folder(CWD), "memory") + "\\"}} if HOME else {})})
     if text.startswith("/") and local_command(text):         # G10: a slash command that runs in the engine itself
         return
     if text == AUTO_TURN:                          # no echo: nothing of ours started it
@@ -828,6 +832,16 @@ def turn(text, u=None):
             result(False, "aborted_streaming")
             return
         result(True, text="mock-done", tools=len(calls))
+        return
+    if kind == "strange":                          # 9r: a request kind the host does not know - does it answer at all?
+        rid = uid()
+        box = {"event": threading.Event(), "resp": None, "full": None}
+        ANSWERS[rid] = box
+        emit({"type": "control_request", "request_id": rid, "request": {"subtype": "mock_new_kind", "detail": "x"}})
+        got = box["event"].wait(5)
+        reply = "strange: %s" % (((box["full"] or {}).get("subtype") or "?") if got else "no answer")
+        say(reply)
+        result(True, text=reply)
         return
     if kind == "images":                           # G7: how many pictures (image blocks) the message carried
         c = STATE.get("content")
@@ -1090,6 +1104,7 @@ def main():
             box = ANSWERS.get(resp.get("request_id"))
             if box is not None:
                 box["resp"] = resp.get("response") or {}
+                box["full"] = resp
                 box["event"].set()
             emit(ev)                                              # the real engine echoes host control_responses
         elif t == "user":

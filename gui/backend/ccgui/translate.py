@@ -173,6 +173,7 @@ class Translator:
         self.blocks = {}                # api message id -> number of blocks seen so far
         self.turn_tools = 0
         self.info = {}                  # last session_info fields
+        self.memory_dir = None          # the engine's auto-memory folder (system/init memory_paths.auto)
         self.mode = None
         self.unknown = 0
         self.turn_open = None           # 'init' from system/init until we see whose turn it is: 'user' (echo) / 'auto'
@@ -239,6 +240,9 @@ class Translator:
         out = []
         if st == "init":
             self.turn_open = "init"
+            mp = ev.get("memory_paths")
+            # the engine's auto-memory folder: the memory helper (memory.py) writes there; None when auto memory is off
+            self.memory_dir = mp.get("auto") if isinstance(mp, dict) and isinstance(mp.get("auto"), str) else None
             info = {"session_id": ev.get("session_id"), "model": ev.get("model"), "cwd": ev.get("cwd"),
                     "version": ev.get("claude_code_version"), "tools_n": len(ev.get("tools") or [])}
             if info != self.info:
