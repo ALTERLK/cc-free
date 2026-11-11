@@ -62,7 +62,8 @@ ALLOW_BYPASS = "--allow-dangerously-skip-permissions" in ARGS
 TOOLS_OFF = "--tools=" in ARGS
 CWD = os.environ.get("CC_FREE_CWD") or os.getcwd()     # the launcher starts the real engine in this folder
 OUT_LOCK = threading.Lock()
-STATE = {"mode": MODE, "model": MODEL, "cancel": threading.Event(), "waiting": None, "turn": 0, "effort": flag("--effort")}
+STATE = {"mode": MODE, "model": MODEL, "cancel": threading.Event(), "waiting": None, "turn": 0, "effort": flag("--effort"),
+         "thinking": "on"}
 
 
 def _load_mcp():
@@ -856,7 +857,7 @@ def turn(text, u=None):
         result(True, text=reply)
         return
     if kind == "effort":
-        reply = "effort: %s" % STATE["effort"]
+        reply = "effort: %s" % STATE["effort"] + ("" if STATE["thinking"] == "on" else " thinking: off")
         say(reply)
         result(True, text=reply)
         return
@@ -1014,6 +1015,9 @@ def handle_control(ev):
             ok(rid, {"mode": m})
         else:
             err(rid, "bad mode")
+    elif st == "set_max_thinking_tokens":        # DESIGN 9s: 0 = thinking off, null = back to the default
+        STATE["thinking"] = "off" if rq.get("max_thinking_tokens") == 0 else "on"
+        ok(rid, {})
     elif st == "apply_flag_settings":
         sets = rq.get("settings")
         if not isinstance(sets, dict):

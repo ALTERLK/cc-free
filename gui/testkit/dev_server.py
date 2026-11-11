@@ -34,6 +34,7 @@ PROFILES = {"version": 2, "default": "normal", "vision": "seer", "default_effort
              "effort": ["low", "medium", "high", "xhigh", "max"], "context_window": 1048576, "max_output": 131072,
              "price": [0.14, 0.58]},
     "uncensored": {"name": "Uncensored（演示）", "upstream": "default", "model": "mock-b", "uncensored": True, "tools": "off"},
+    "ds": {"name": "DeepSeek 演示（能关思考）", "upstream": "default", "model": "deepseek-v4.1-flash-mock"},
 }}
 SEED = {
     "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",

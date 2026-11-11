@@ -166,7 +166,7 @@ class Output(Case):
         self.assertNotIn("example.invalid", blob)
         self.assertNotIn("prompts", json.dumps(prof.public()))
         self.assertEqual(set(prof.public()), {"id", "name", "uncensored", "tools", "model", "context_window", "legacy",
-                                             "upstream", "vision", "effort", "max_output", "price"})
+                                             "upstream", "vision", "effort", "effort_map", "thinking_off", "max_output", "price"})
 
     def test_public_view_copies_the_tool_list(self):
         self.write({"profiles": {"a": {"tools": ["Read"]}}})

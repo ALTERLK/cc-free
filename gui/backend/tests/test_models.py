@@ -185,6 +185,25 @@ class Routes(unittest.TestCase):
             self.admin.stop()
         self.env.close()
 
+    def test_deepseek_preset_is_a_native_provider_with_its_model(self):
+        """DESIGN 9s 1d: the DeepSeek preset speaks Anthropic's format; its model takes the family defaults."""
+        st, v = self.api.post("/api/models/provider", {"preset": "deepseek", "with_model": True})
+        self.assertEqual(st, 200, v)
+        pv = [p for p in v["providers"] if p["id"] == "deepseek"][0]
+        self.assertEqual((pv["protocol"], pv["host"]), ("anthropic", "api.deepseek.com"))
+        self.assertIn("deepseek", [p["id"] for p in v["profiles"]])
+        p = [x for x in self.api.get("/api/state")[1]["profiles"] if x["id"] == "deepseek"][0]
+        self.assertEqual((p["model"], p["effort"], p["thinking_off"], p["context_window"]),
+                         ("deepseek-flash", ["low", "high", "max"], True, 1048576))
+        st, v = self.api.post("/api/models/provider", {"id": "other", "base_url": "https://example.com/v1", "protocol": "grpc"})
+        self.assertEqual((st, v["error"]["code"]), (400, "bad_protocol"))
+        st, v = self.api.post("/api/models/provider", {"id": "other", "base_url": "https://example.com/v1", "protocol": "anthropic"})
+        self.assertEqual([x for x in v["providers"] if x["id"] == "other"][0]["protocol"], "anthropic")
+        st, v = self.api.post("/api/models/provider", {"id": "other", "protocol": "openai"})
+        self.assertEqual([x for x in v["providers"] if x["id"] == "other"][0]["protocol"], "openai")
+        s = self.env.manager.get(self.api.post("/api/sessions", {"profile": "deepseek"})[1]["id"])
+        self.assertIn("250000", " ".join(s._argv(False)), "the family's compaction window")
+
     def test_models_page_flow_without_a_gateway(self):
         st, v = self.api.get("/api/models")
         self.assertEqual(st, 200)
@@ -244,6 +263,38 @@ class Routes(unittest.TestCase):
         self.assertEqual((st, r["error"]["code"]), (400, "bad_effort"))
         st, snap = self.api.post("/api/sessions", {"effort": "xhigh"})
         self.assertEqual(snap["effort"], "xhigh")
+
+    def test_thinking_off_for_a_model_that_can_and_refused_otherwise(self):
+        """DESIGN 9s: "不思考" = set_max_thinking_tokens 0 (PROTOCOL.md 25), before any message at launch; back on with a level."""
+        self.env.write_profiles({"default": "ds", "profiles": {
+            "ds": {"name": "DeepSeek", "upstream": "default", "model": "deepseek-v4.1-flash"},
+            "normal": {"name": "普通模型", "upstream": "default", "model": "m1"}}})
+        self.env.manager.reload_profiles(force=True)
+        st, snap = self.api.post("/api/sessions", {"profile": "ds", "effort": "off"})
+        self.assertEqual((st, snap["effort"]), (201, "off"), snap)
+        sid = snap["id"]
+        self.assertTrue(until(lambda: self.api.get("/api/sessions/" + sid)[1]["state"] == "idle", 15))
+        self.assertNotIn("--effort", self.env.manager.get(sid)._argv(False))
+        sse = self.env.sse(sid)
+        self.api.post("/api/sessions/%s/message" % sid, {"text": "[[effort]]", "client_id": "00000000-0000-4000-8000-000000000011"})
+        sse.read_until(lambda e: e["type"] == "text" and "thinking: off" in (e.get("text") or ""), 15)
+        sse.read_until(is_("done"), 15)
+        st, r = self.api.post("/api/sessions/%s/effort" % sid, {"effort": "high"})
+        self.assertEqual((st, r["effort"]), (200, "high"))
+        self.api.post("/api/sessions/%s/message" % sid, {"text": "[[effort]]", "client_id": "00000000-0000-4000-8000-000000000012"})
+        sse.read_until(lambda e: e["type"] == "text" and e.get("text") == "effort: high", 15)
+        sse.read_until(is_("done"), 15)
+        st, r = self.api.post("/api/sessions/%s/effort" % sid, {"effort": "off"})
+        self.assertEqual((st, r["effort"]), (200, "off"))
+        st, snap2 = self.api.post("/api/sessions", {"profile": "normal"})
+        sid2 = snap2["id"]
+        self.assertTrue(until(lambda: self.api.get("/api/sessions/" + sid2)[1]["state"] == "idle", 15))
+        st, r = self.api.post("/api/sessions/%s/effort" % sid2, {"effort": "off"})
+        self.assertEqual((st, r["error"]["code"]), (400, "bad_effort"))
+        p = {x["id"]: x for x in self.api.get("/api/state")[1]["profiles"]}
+        self.assertEqual((p["ds"]["effort"], p["ds"]["thinking_off"], p["ds"]["effort_map"]),
+                         (["low", "high", "max"], True, {"medium": "high", "xhigh": "max"}))
+        self.assertEqual((p["normal"]["effort"], p["normal"]["thinking_off"]), ([], False))
 
     def test_an_answer_from_the_vision_model_gets_a_note(self):
         st, snap = self.api.post("/api/sessions", {})

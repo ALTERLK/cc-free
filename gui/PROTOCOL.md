@@ -548,3 +548,43 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - deepseek 在引擎里：明说"记住"会写记忆（先 Glob / ls 看目录，再 Write 文件和 `MEMORY.md`）；随口提到的事不记；回忆时会再读一遍记忆文件（多几次请求）。
 - 引擎的自动整理（`autoDreamEnabled`）要服务端开关 `tengu_onyx_plover`，`CLAUDE_CODE_POST_TURN_MEMORY` 是托管环境内部功能：cc-free 都不用，自己做（DESIGN 9q）。
 - 网关管理接口 `POST /_cc/complete`：`{profile, system, user, max_tokens?, json?, purpose?}` → `{ok, text, usage:{in,out}}` 或 `{ok:false, status, error}`（未知档案 404、没 key 401、空或太长 400）。HTTP 状态总是 200，错误看 `ok`。
+
+## 25. 延迟加载的工具、hook 回调、进程内工具、追加系统提示（h0 探针，2026-11-29）
+
+探针 `gui\g0\h0_probe.py`，真引擎 2.1.332 + 真网关（`--dump <文件>` 记下引擎发出的原始请求）+ 假模型，免费、离线；结果 `results\h0_probe.json`（`checks` 一栏 11 项全过）、`h0_*.dump.jsonl`、`h0_*.raw.jsonl`。已加进 `enginecheck.PROBES`（局部级），以后每次升级都查。
+
+**延迟加载的工具**
+- 默认（不设 `ENABLE_TOOL_SEARCH`，或设 `true`）：首个请求的 `tools` 里只有 14 个常用工具带完整定义（Agent、AskUserQuestion、Bash、Edit、Glob、Grep、ListAgents、Read、ReportFindings、ScheduleWakeup、Skill、ToolSearch、Workflow、Write），外加一个 `DeferredToolPlaceholder`（`defer_loading: true`，说明是"never call this tool"）。其余（Cron*、EnterPlanMode/ExitPlanMode、Worktree、Monitor、NotebookEdit、SendMessage、Task*、WebFetch、WebSearch、所有 MCP 工具）只在一条 role "system" 消息里列名字。工具定义约 4.1 万字符。
+- 模型调用 `ToolSearch {"query":"select:TaskCreate,mcp__fake__echo"}` → 结果是 `[{"type":"tool_reference","tool_name":"TaskCreate"}, …]`；**之后的每个请求里，这些工具出现在 `tools` 里，带完整定义和 `defer_loading: true`**。网关不认 `defer_loading`，原样当普通工具转发，所以模型拿到了完整参数（之前"模型永远拿不到定义"的判断不对，PROTOCOL 17 的 `model_got_TaskCreate_schema: false` 只是 ToolSearch 之前的状态）。
+- 经网关的两处毛病：`tool_reference` 结果被转成原样 JSON 文字给模型；`DeferredToolPlaceholder` 也被当成普通工具发给了模型。
+- 不经 ToolSearch 直接按名字调用延迟工具也能成功（TaskCreate、MCP 工具都成功），只是模型没见过参数说明。
+- `ENABLE_TOOL_SEARCH=false`：没有 ToolSearch，33 个工具全部带完整定义（约 8.6 万字符，每个请求多约 1.1 万 token），调用 ToolSearch 得到 `No such tool available`。
+- 引擎请求里还带着 `thinking: {type: "adaptive", display: "updates"}`、`output_config: {effort: "high"}`、`context_management: {edits: [{type: "clear_thinking_20251015", keep: "all"}]}`；网关目前只按档案的 `effort` 档位转 `reasoning_effort`，其余不转。
+
+**hook 回调**（`initialize.hooks: {事件: [{matcher?, hookCallbackIds: [...]}]}`）
+- 引擎对每次命中发 `control_request {subtype: "hook_callback", callback_id, input, tool_use_id}`，后端回 `control_response success`，`response` 就是 Claude Code hook 的 JSON 输出。
+- 各事件的 `input` 字段：
+  - UserPromptSubmit：`prompt, prompt_id, session_id, cwd, permission_mode, transcript_path`；
+  - PreToolUse：另有 `tool_name, tool_input, tool_use_id, effort`；PostToolUse 再加 `tool_response, duration_ms`；
+  - Stop：`last_assistant_message, stop_hook_active, background_tasks, session_crons, effort`；
+  - PreCompact：`trigger`（manual / auto）、`custom_instructions`；
+  - SessionStart：`source`（这次见到的是 `compact`）、`model`。stream-json 模式下启动时**没有** SessionStart 回调（回调是 initialize 才注册的，晚于启动）。
+- `hookSpecificOutput.additionalContext`：
+  - UserPromptSubmit 的写进这一轮的用户消息末尾（`UserPromptSubmit hook additional context: …`），之后的请求里它变成一条 role "system" 消息，一直留在对话里；
+  - PreToolUse / PostToolUse 的跟在工具结果后面（`PreToolUse:Bash hook additional context: …`）；
+  - SessionStart(compact) 的出现在压缩后下一轮的请求里。
+- Stop 回 `{"decision": "block", "reason": …}` → 引擎不结束，把理由作为用户消息交给模型（文字是 `Stop:Callback hook blocking error from command: "callback": <理由>`），模型再答一次；第二次 Stop 的 `stop_hook_active: true`，回 `{}` 就正常结束。
+- `/compact` 依次触发 PreCompact → `compact_boundary` → SessionStart(compact)。
+
+**追加系统提示**：`initialize.appendSystemPrompt` 的文字出现在每个请求的系统提示里，压缩后也在。适合放每轮都要看的固定内容（种子经验包），能吃到提示缓存。
+
+**进程内工具**（`initialize.sdkMcpServers: ["cchelp"]` + `--mcp-config {"mcpServers": {"cchelp": {"type": "sdk", "name": "cchelp"}}}`）
+- 引擎把 MCP 的 JSON-RPC 消息包在 `control_request {subtype: "mcp_message", server_name, message}` 里发给后端：`initialize` → `notifications/initialized` → `tools/list` → `tools/call`。后端回 `control_response success`，`response: {mcp_response: <JSON-RPC 回复>}`（通知回 `{"jsonrpc":"2.0","result":{}}`）。
+- `mcp_status` 里显示 `connected`；它的工具同样是延迟加载的；调用前照常来 `can_use_tool` 问一次（后端可以对自己的工具直接放行）；工具结果就是后端给的文字。
+
+**4SAPI 上的 deepseek-v4.1-flash 实测（h0_real，付费，2026-11-29）**：经私有网关的 `/_cc/probe`（`gateway.py --probe`，网关自己读 key），9 次小请求，合计输入 1255 / 输出 294 token；结果 `results\h0_real.json`。
+- **默认开思考**：不带任何参数，回答里就有 `reasoning_content`，`reasoning_tokens` 32。所以默认档案 `normal` 一直在思考，网关把它转成思考块显示。
+- `reasoning_effort` 生效：low 22、high 38 个思考 token（不带时约等于 high）。
+- `thinking: {type: "disabled"}` 生效：没有 `reasoning_content`，思考 token 0，输入也少了 26 token（开思考时服务商在前面加了说明）。
+- 带工具的下一步**不回传思考不报 400**（4SAPI 不强制，和 DeepSeek 官方文档说的不同）。回传 `reasoning_content` 时：模型这一步没有再思考（0 个思考 token，不回传时 6 个），而且**命中了提示缓存**（256 个缓存 token；不回传时 0 个，因为前缀和上一次不一样了）。样本很小，但方向一致：回传更省、更连贯。
+- **4SAPI 也接受 Anthropic 格式的 `/messages`**（`Authorization: Bearer` 和 `x-api-key` 都行），但它是在自己那边转成 OpenAI 格式（`billing_usage.source: "oai_chat"`）：回答里只有文字块，**思考被丢掉了**（虽然计了 32–45 个思考 token），也没有签名。所以对 4SAPI 走"原生协议"没有好处；原生协议只对 DeepSeek 官方的 Anthropic 接口有意义。

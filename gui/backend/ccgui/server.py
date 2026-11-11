@@ -25,7 +25,7 @@ from .gateway_sup import GatewayClient, GatewayError
 from .history import CLEANUP_DEFAULT, UUID_RE, History, HistoryError, read_engine_settings, to_markdown, write_cleanup_days
 from .connectors import ConnectorError
 from .engines import EngineError, Engines, Job
-from .modelcfg import GLM_PROFILE, QWEN_VL_PROFILE, ModelError
+from .modelcfg import DEEPSEEK_PROFILE, GLM_PROFILE, QWEN_VL_PROFILE, ModelError
 from .profiles import EFFORTS
 from .session import SessionError
 
@@ -403,7 +403,10 @@ class Handler(BaseHTTPRequestHandler):
         extra = {}
         if what == "provider":
             pid = str(b.get("id") or b.get("preset") or "").lower()
-            extra = mc.set_provider(pid, name=b.get("name"), base_url=b.get("base_url"), preset=b.get("preset"))
+            extra = mc.set_provider(pid, name=b.get("name"), base_url=b.get("base_url"), preset=b.get("preset"),
+                                    protocol=b.get("protocol"))
+            if b.get("preset") == "deepseek" and b.get("with_model") and "deepseek" not in (mc.load().get("profiles") or {}):
+                mc.set_profile("deepseek", dict(DEEPSEEK_PROFILE, upstream=pid), create=True)
             if b.get("preset") == "anonrouter" and b.get("with_glm") and "glm" not in (mc.load().get("profiles") or {}):
                 mc.set_profile("glm", dict(GLM_PROFILE, upstream=pid), create=True)
             if b.get("preset") == "anonrouter" and b.get("with_glm") and "qwen-vl" not in (mc.load().get("profiles") or {}):

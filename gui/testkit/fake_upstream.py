@@ -69,6 +69,8 @@ class FakeUpstream:
     def __init__(self, port=0, name="fake", expect_key=None, token_delay=0.25, catalog=None, catalog_needs_key=False):
         self.name, self.expect_key, self.token_delay = name, expect_key, token_delay
         self.catalog, self.catalog_needs_key = catalog, catalog_needs_key
+        self.native = False                  # DESIGN 9s: also answer Anthropic's /messages (a native provider)
+        self.reject_reasoning = False        # DESIGN 9s: answer 400 when reasoning is sent back (a provider that does not take it)
         self.requests, self.lock = [], threading.Lock()
         owner = self
 
@@ -183,6 +185,40 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, {"object": "list", "data": o.catalog if o.catalog is not None else [{"id": o.name, "object": "model"}]})
         self._json(200, {"status": "ok", "name": o.name})
 
+    def _native(self, o, body):
+        """DESIGN 9s: an Anthropic-format provider (/messages, x-api-key): records the request, answers one text block."""
+        rec = {"t": time.time(), "native": True, "model": body.get("model"), "stream": bool(body.get("stream")),
+               "key": self.headers.get("x-api-key"), "version": self.headers.get("anthropic-version"),
+               "keys": sorted(body), "system": body.get("system"), "thinking": body.get("thinking"),
+               "output_config": body.get("output_config"), "max_tokens": body.get("max_tokens"),
+               "roles": [m.get("role") for m in body.get("messages") or []],
+               "blocks": [[b.get("type") for b in m["content"]] if isinstance(m.get("content"), list) else ["str"]
+                          for m in body.get("messages") or []],
+               "texts": [_text(m.get("content")) for m in body.get("messages") or []],
+               "tools": [t.get("name") for t in body.get("tools") or []]}
+        with o.lock:
+            o.requests.append(rec)
+        if o.expect_key and rec["key"] != o.expect_key:
+            return self._json(401, {"type": "error", "error": {"type": "authentication_error", "message": "bad key"}})
+        msg = {"id": "msg_fake", "type": "message", "role": "assistant", "model": body.get("model"),
+               "content": [{"type": "thinking", "thinking": "native thought", "signature": "SIG-NATIVE"},
+                           {"type": "text", "text": "native-ok"}],
+               "stop_reason": "end_turn", "stop_sequence": None, "usage": {"input_tokens": 11, "output_tokens": 3}}
+        if not body.get("stream"):
+            return self._json(200, msg)
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        evs = [("message_start", {"type": "message_start", "message": dict(msg, content=[], usage={"input_tokens": 11, "output_tokens": 0})}),
+               ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+               ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "native-ok"}}),
+               ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+               ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}}),
+               ("message_stop", {"type": "message_stop"})]
+        for ev, d in evs:
+            self.wfile.write(("event: %s\ndata: %s\n\n" % (ev, json.dumps(d))).encode("utf-8"))
+        self.wfile.flush()
+
     def do_POST(self):
         o = self.owner
         n = int(self.headers.get("content-length") or 0)
@@ -190,6 +226,8 @@ class _Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self._json(400, {"error": {"message": "bad json"}})
+        if self.path.split("?")[0].rstrip("/").endswith("/messages") and o.native:
+            return self._native(o, body)
         if not self.path.split("?")[0].rstrip("/").endswith("/chat/completions"):
             return self._json(404, {"error": {"message": "no route"}})
         auth = self.headers.get("authorization") or ""
@@ -206,12 +244,18 @@ class _Handler(BaseHTTPRequestHandler):
                           for m in (body.get("messages") or []) if isinstance(m.get("content"), list)
                           and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])],
                "tool_texts": [_text(m.get("content")) for m in (body.get("messages") or []) if m.get("role") == "tool"],
-               "assistant_keys": sorted({k for m in (body.get("messages") or []) if m.get("role") == "assistant" for k in m})}
+               "assistant_keys": sorted({k for m in (body.get("messages") or []) if m.get("role") == "assistant" for k in m}),
+               "reasoning_back": [[k, m[k]] for m in (body.get("messages") or []) if m.get("role") == "assistant"
+                                  for k in ("reasoning_content", "reasoning") if k in m],
+               "thinking": body.get("thinking")}
         with o.lock:
             o.requests.append(rec)
         if o.expect_key and auth != "Bearer " + o.expect_key:
             rec["reply"] = "401"
             return self._json(401, {"error": {"message": "bad key"}})
+        if o.reject_reasoning and rec["reasoning_back"]:
+            rec["reply"] = "400"
+            return self._json(400, {"error": {"message": "unknown field reasoning_content"}})
         plan = o.plan(body)
         rec["reply"], rec["step"] = plan["kind"], plan.get("step")
         last_user = next((m for m in reversed(body.get("messages") or []) if m.get("role") == "user"), None)

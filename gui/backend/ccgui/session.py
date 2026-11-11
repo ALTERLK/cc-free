@@ -37,7 +37,7 @@ from .backup import TooBig
 from .config import BACKEND_MODES, ENGINE_FLAGS, ENGINE_MODE, LAUNCH_MODE, MODES, TASK_TOOLS
 from .engine import EngineGone, EngineProcess
 from .guard import LoopGuard
-from .profiles import EFFORTS
+from .profiles import EFFORTS, THINK_OFF
 from .sidebar import MIN_WINDOW
 from . import preview
 from .history import MISSING, HistoryError, one_line
@@ -108,7 +108,7 @@ class Session:
         self.conn_reg = conn_reg
         self.connectors = self._usable(connectors)
         self.conn_info = conn_reg.tool_info(self.connectors) if conn_reg is not None else {}
-        self.effort = effort if effort in EFFORTS else None    # G7: --effort at launch, apply_flag_settings while it runs
+        self.effort = effort if effort in EFFORTS or effort == THINK_OFF else None    # G7: --effort at launch, apply_flag_settings
         self.namer = None                        # G7: set by the manager: profile id -> display name (the 'via' note)
         self.id = sid or str(uuid.uuid4())
         self.profile = profile
@@ -260,9 +260,12 @@ class Session:
             argv += ["--fork-session", "--session-id", self.id]
         else:
             argv += ["--resume", self.id] if resume else ["--session-id", self.id]
-        if self.effort:
-            argv += ["--effort", self.effort]
+        if self.effort in EFFORTS:
+            argv += ["--effort", self.effort]           # THINK_OFF has no flag: set_max_thinking_tokens right after initialize
         return argv + self.profile.launch_args(self.window)
+
+    def _thinking_off(self):
+        return self.effort == THINK_OFF and self.profile.thinking_off
 
     def _spawn(self, resume):
         """Start the engine. -> the current leaf of the transcript when resuming (see _align), else MISSING."""
@@ -315,6 +318,8 @@ class Session:
         eng.start()
         try:
             waiter = eng.control_start("initialize")     # written before _spawn returns: nothing can overtake it on stdin
+            if self._thinking_off():                       # DESIGN 9s "不思考" (PROTOCOL.md 25), also before any message
+                eng.control_start("set_max_thinking_tokens", max_thinking_tokens=0)
             servers = self.conn_reg.mcp_servers(self.connectors) if self.conn_reg is not None and self.connectors else None
             mcpw = eng.control_start("mcp_set_servers", servers=servers) if servers else None    # G8, also before any message
         except EngineGone:
@@ -1291,15 +1296,24 @@ class Session:
     def set_effort(self, level):
         """G7: the effort level of this conversation. A running engine takes it for its next request (apply_flag_settings,
         PROTOCOL.md 19); a stopped one gets --effort when it starts again."""
-        if level not in EFFORTS:
-            raise SessionError("bad_effort", "强度只能是 %s" % " / ".join(EFFORTS))
+        if level == THINK_OFF and not self.profile.thinking_off:
+            raise SessionError("bad_effort", "「%s」不能关掉思考" % self.profile.name)
+        if level not in EFFORTS and level != THINK_OFF:
+            raise SessionError("bad_effort", "强度只能是 %s" % " / ".join(EFFORTS + (THINK_OFF,)))
         with self.lock:
             if self.state == "closed" and not (self.error and self.has_turns):
                 raise SessionError("closed", "会话已关闭", 409)
             eng = self.engine if self.state not in ("closed", "starting") and self.engine and self.engine.alive() else None
         if eng is not None:
             try:
-                resp = eng.control("apply_flag_settings", settings={"effortLevel": level}, timeout=10)
+                if level == THINK_OFF:
+                    resp = eng.control("set_max_thinking_tokens", max_thinking_tokens=0, timeout=10)
+                else:
+                    if self.effort == THINK_OFF:            # thinking back on, then the level
+                        resp = eng.control("set_max_thinking_tokens", max_thinking_tokens=None, timeout=10)
+                        if resp.get("subtype") != "success":
+                            raise SessionError("effort_rejected", "引擎没有重新打开思考：%s" % resp.get("error"), 409)
+                    resp = eng.control("apply_flag_settings", settings={"effortLevel": level}, timeout=10)
             except (EngineGone, TimeoutError):
                 raise SessionError("engine_down", "引擎没有响应", 409)
             if resp.get("subtype") != "success":

@@ -773,3 +773,42 @@ esults\g10_deepseek.json`）
 **测试**：`tests\test_egress.py`（6 项）、`tests\test_upgrade2.py`（20 项：试用与自动退回、提示与跳过、自动切换、切换规则、不同之处分类（用 2.1.332 的真实不同）、连接采样、不认识的控制请求、指定版本的对话）、`tests\test_engines.py`（加了守门：网关不答就不启动、`HTTPS_PROXY` 传给引擎）。浏览器里核对过设置页（报告、接下来可以、隐私）、"用 2.1.328 开一个对话"确实跑在 2.1.328 上、普通新对话仍是 2.1.332、暂停功能时按钮藏起来、375px 宽。
 
 **网络实测**：见 `PROTOCOL.md` 第 14 节"2.1.332 的出网实测"。
+
+## 9s. 让同一个模型发挥全力（2026-11-29，阶段 0–1）
+
+用户反馈：同样的模型，cc-free 执行起来比 Claude Code 笨很多；自动模式老是问；希望有记忆送达、经验、提示词增强。计划分 0–5 阶段（计划文件之外的摘要见下），每个阶段做完给用户看再开始下一个。这一节记阶段 0 和 1。
+
+**阶段 0：体检（`PROTOCOL.md` 第 25 节）**
+- 0a 免费探针 `g0\h0_probe.py`（已加进 `enginecheck.PROBES`，局部级，14 项检查）：
+  - 延迟加载的工具在 ToolSearch 之后带完整定义出现在请求里，网关照转，所以模型拿得到参数；
+  - hook 回调（UserPromptSubmit、PreToolUse、PostToolUse、Stop、PreCompact、SessionStart(compact)）都能用，附加上下文能送到模型；
+  - `initialize.appendSystemPrompt` 每个请求都在；
+  - 进程内 MCP 服务器（`sdkMcpServers` + `mcp_message`）由后端应答；
+  - 引擎把每一轮的思考块（签名 `cc-free-gateway`）都留在之后的请求里；
+  - `set_max_thinking_tokens 0` 之后引擎不再带 `thinking` 字段，`null` 恢复。
+- 0b 付费小探针 `g0\h0_real.py`（经网关的 `--probe` 诊断入口，网关自己读 key；9 次请求，输入 1255 / 输出 294 token）：4SAPI 的 deepseek-v4.1-flash 默认开思考；`reasoning_effort`、`thinking: disabled` 都生效；不回传思考不报 400，回传时命中了提示缓存；4SAPI 的 `/messages` 会丢掉思考。
+- 0c 基线小考：用户选择先跳过，阶段 1 之后再跑前后对比。
+
+**阶段 1：网关和启动参数**
+- **1a 思考回传**（`gateway.py` `convert_request(passback=…)`）：
+  - 网关做的思考块按来源字段签名：`cc-free-gateway`（`reasoning_content`）或 `cc-free-gateway:reasoning`（OpenRouter 风格）。
+  - 发回时，带工具调用的 assistant 消息上按原字段还原（档案 `reasoning_passback`："tools" 默认 / "all" / false）。只有服务商自己返回过思考才会有东西可回传；别人的签名不动（照旧丢掉）。
+  - 服务商对回传报 400 → 去掉回传重发一次，日志写明可以关掉。
+- **1b 模型家族默认值**（`gateway.py` 和 `ccgui\profiles.py` 各一份 `FAMILIES`，`testkit\test_gateway_think.py` 比对两份一致）：
+  - 目前只有 DeepSeek V4 / flash / pro：强度档位 low / high / max，引擎的 medium→high、xhigh→max；能关思考（`thinking: {type: disabled}`）；上下文 1048576；默认压缩窗口 250000。
+  - 档案自己写了 `effort` 就不用家族的映射；自己写的其它字段也都优先。
+  - **不思考**：输入框强度菜单里多一项（只在能关思考的模型上可选）。后端用 `set_max_thinking_tokens 0`（启动时紧跟 initialize 写入，运行中直接发），换回某个档位先发 `null` 再 `apply_flag_settings`。网关看到引擎没带 `thinking` → 发 `thinking: disabled`、不发强度。
+  - 强度菜单对映射的档位写"没有这一档，按「高」发"。
+- **1c 工具说明**：保留延迟加载（全给要每个请求多约 1.1 万 token）。只修两处翻译：ToolSearch 的 `tool_reference` 结果写成 "Loaded tool: X (…call it directly)"；引擎的 `DeferredToolPlaceholder` 不再发给模型。
+- **1d 原生协议**：服务商可设 `"protocol": "anthropic"`（设置 → 模型 → 添加其他服务商 里选"Anthropic 原生接口"，或"添加 DeepSeek 官方"预设：`https://api.deepseek.com/anthropic` + 模型 `deepseek-flash`）。网关 `native_body` 几乎原样转发：
+  - 改模型名；只留 `NATIVE_KEYS` 里的字段（引擎的 `context_management` 等去掉）；
+  - 系统提示照样 `tidy_system`（合成一段文字）；
+  - 引擎的 role "system" 消息改成用户消息里的 `<system-reminder>`，相邻用户消息合并；
+  - 去掉我们自己做的思考块（别家模型的思考，这家验不了签名），服务商自己的思考块原样保留；
+  - 强度映射、不思考、`max_output` 上限同 OpenAI 路径；
+  - 流式结果逐事件转发，只把 `message_start` 的模型名改成档案名（引擎靠它记录谁答的）。
+  - 4SAPI 不切过去（它的 `/messages` 丢思考）。DeepSeek 官方的 key 由用户自己在设置里填；**原生路径还没对真实 DeepSeek 跑过**（要用户的 key 和付费确认）。
+- **1e 身份**：引擎说 "You are powered by the model normal."（它只知道档案名），网关改成真实模型名，只改一次。DeepSeek 家族的上下文和默认压缩窗口见 1b（以前不设窗口，引擎按 100 万算，几乎不压缩）。
+- 网关新参数：`--dump <文件>`（请求体记到指定文件）、`--probe`（`/_cc/probe` 诊断入口，要管理令牌，只在探针里用）。
+
+**测试**：`testkit\test_gateway_think.py`（15 项：回传、两种字段、别人的签名、关掉回传、400 重发、签名记住字段、家族强度映射、档案优先、不思考、状态、真实模型名、原生转发两项、ToolSearch 结果与占位工具、两份家族表一致）；`tests\test_models.py` 加了不思考（启动即关、换回高、普通模型拒绝）和 DeepSeek 预设 / 接口格式；`test_profiles` 的公开字段加了 `effort_map`、`thinking_off`。浏览器里核对过强度菜单（DeepSeek 演示模型：映射说明、不思考）、选不思考后网关日志 `thinking=off`、换回高后 `effort=high`、上下文用量按 25 万算、设置页的 DeepSeek 预设和接口格式选择、375px、浅色。

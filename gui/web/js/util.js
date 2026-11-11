@@ -113,6 +113,7 @@
     high: { label: "高", desc: "更仔细，慢一些" },
     xhigh: { label: "超高", desc: "用量更多" },
     max: { label: "最高", desc: "用量更多，最慢" },
+    off: { label: "不思考", desc: "最快最省：不先想，直接回答（DeepSeek 等能关思考的模型）" },   // DESIGN 9s, not an engine level
   };
   CF.EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
