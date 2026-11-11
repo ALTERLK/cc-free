@@ -26,8 +26,11 @@ Directives in the user's text drive it:
   [[mcp]]                   answer "mcp: <name>=<url> ..." - the MCP servers the engine has now (--mcp-config /
                             mcp_set_servers, G8); calling a tool mcp__<server>__<tool> of a server it does not have fails
   [[via: NAME]]             answer "seen" as if the model NAME had answered (the gateway's vision model, G7)
+  [[hookctx]]               answer "hookctx: <additionalContext the host's PostToolUse hooks returned> | ..." or
+                            "hookctx: none" (initialize.hooks, DESIGN 9t)
   anything else             "mock: <text>"
-Tool inputs: Bash {"_fail": true} returns an error result.
+Tool inputs: Bash {"_fail": true} returns an error result; WebFetch {"_page": TEXT} returns TEXT as the page.
+Hooks registered in initialize: PostToolUse callbacks are called after each tool (matcher = a regex on the tool name).
 Environment: MOCK_INIT_DELAY=<seconds> delays the answer to `initialize` (the real engine needs ~3 s).
 
 G6 (PROTOCOL.md 18), only with MOCK_HOME=<config dir>: a transcript like the engine's in <MOCK_HOME>\\projects\\<folder>\\<id>.jsonl
@@ -62,7 +65,7 @@ ALLOW_BYPASS = "--allow-dangerously-skip-permissions" in ARGS
 TOOLS_OFF = "--tools=" in ARGS
 CWD = os.environ.get("CC_FREE_CWD") or os.getcwd()     # the launcher starts the real engine in this folder
 OUT_LOCK = threading.Lock()
-STATE = {"mode": MODE, "model": MODEL, "cancel": threading.Event(), "waiting": None, "turn": 0, "effort": flag("--effort"),
+STATE = {"hooks": {}, "hook_ctx": [], "mode": MODE, "model": MODEL, "cancel": threading.Event(), "waiting": None, "turn": 0, "effort": flag("--effort"),
          "thinking": "on"}
 
 
@@ -620,6 +623,27 @@ def refuse(name, tool_id, text, reason_type):
     user_event([{"type": "tool_result", "tool_use_id": tool_id, "content": text, "is_error": True}])
 
 
+def post_hook(name, inp, response, tool_id):
+    """The host's PostToolUse callbacks (initialize.hooks): like the engine, wait for each answer; keep the contexts."""
+    for entry in (STATE.get("hooks") or {}).get("PostToolUse") or []:
+        m = entry.get("matcher")
+        if m and not re.fullmatch(m, name):
+            continue
+        for cid in entry.get("hookCallbackIds") or []:
+            rid = uid()
+            box = {"event": threading.Event(), "resp": None}
+            ANSWERS[rid] = box
+            emit({"type": "control_request", "request_id": rid, "request": {
+                "subtype": "hook_callback", "callback_id": cid, "tool_use_id": tool_id,
+                "input": {"session_id": SESSION, "cwd": CWD, "hook_event_name": "PostToolUse", "tool_name": name,
+                          "tool_input": inp, "tool_response": response, "tool_use_id": tool_id}}})
+            if not box["event"].wait(10):
+                continue
+            hso = (box["resp"] or {}).get("hookSpecificOutput") or {}
+            if hso.get("additionalContext"):
+                STATE["hook_ctx"].append(hso["additionalContext"])
+
+
 def run_tool(name, inp, tool_id):
     """Returns True to continue the turn, False if it was aborted."""
     mid = msg_id()
@@ -669,6 +693,13 @@ def run_tool(name, inp, tool_id):
             user_event([{"tool_use_id": tool_id, "type": "tool_result", "content": out}], out, meta)
         apply_updates(updates)
         return True
+    if name == "WebFetch":
+        page = str(inp.get("_page") or "mock page")
+        user_event([{"tool_use_id": tool_id, "type": "tool_result", "content": page}],
+                   {"bytes": len(page), "code": 200, "codeText": "OK", "result": page, "durationMs": 5, "url": inp.get("url")}, meta)
+        post_hook(name, inp, {"bytes": len(page), "code": 200, "result": page, "url": inp.get("url")}, tool_id)
+        apply_updates(updates)
+        return True
     if name == "Write" and HOME and CHECKPOINTS and inp.get("file_path") and inside(inp["file_path"], CWD):
         p = abs_path(inp["file_path"])                  # G6 tests: a real write, so files can be put back
         FILES.before_write(p)
@@ -689,9 +720,10 @@ def run_tool(name, inp, tool_id):
             out = "Error: mock failure (exit 1)"
             user_event([{"tool_use_id": tool_id, "type": "tool_result", "content": out, "is_error": True}], out, meta)
         else:
-            out = "x" * int(inp.get("_kb", 0)) * 1024 if inp.get("_kb") else "mock-output"
+            out = "x" * int(inp.get("_kb", 0)) * 1024 if inp.get("_kb") else str(inp.get("_out") or "mock-output")
             user_event([{"tool_use_id": tool_id, "type": "tool_result", "content": out, "is_error": False}],
                        {"stdout": out, "stderr": "", "interrupted": False, "isImage": False, "noOutputExpected": False}, meta)
+            post_hook(name, inp, {"stdout": out, "stderr": "", "interrupted": False, "isImage": False}, tool_id)
     elif name == "Read":
         user_event([{"tool_use_id": tool_id, "type": "tool_result", "content": "1\tmock"}],
                    {"type": "text", "file": {"filePath": inp.get("file_path"), "content": "mock", "numLines": 1, "startLine": 1, "totalLines": 1}}, meta)
@@ -856,6 +888,11 @@ def turn(text, u=None):
         say(reply)
         result(True, text=reply)
         return
+    if kind == "hookctx":
+        reply = "hookctx: " + (" | ".join(STATE["hook_ctx"]) or "none")
+        say(reply)
+        result(True, text=reply)
+        return
     if kind == "effort":
         reply = "effort: %s" % STATE["effort"] + ("" if STATE["thinking"] == "on" else " thinking: off")
         say(reply)
@@ -986,6 +1023,7 @@ def handle_control(ev):
     rid, rq = ev.get("request_id"), ev.get("request") or {}
     st = rq.get("subtype")
     if st == "initialize":
+        STATE["hooks"] = rq.get("hooks") if isinstance(rq.get("hooks"), dict) else {}
         time.sleep(float(os.environ.get("MOCK_INIT_DELAY", "0")))
         ok(rid, {"commands": MOCK_COMMANDS, "models": [{"value": "default", "resolvedModel": MODEL}], "current_permission_mode": STATE["mode"],
                  "claude_code_version": "mock", "pid": os.getpid(), "session_state": "idle"})

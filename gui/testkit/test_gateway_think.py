@@ -199,6 +199,34 @@ class Think(unittest.TestCase):
         self.assertEqual(start["message"]["model"], "native")
         self.assertEqual("".join(e["delta"].get("text", "") for e in evs if e.get("type") == "content_block_delta"), "native-ok")
 
+    # ---- 9t: cc-free's own helper calls (/_cc/complete: the auto-mode judge, the memory helper)
+    def complete(self, **a):
+        req = urllib.request.Request("http://127.0.0.1:%d/_cc/complete" % self.gw.port, data=json.dumps(a).encode("utf-8"),
+                                     headers={"x-cc-admin": self.admin["token"], "content-type": "application/json"},
+                                     method="POST")
+        with OPENER.open(req, timeout=20) as r:
+            return json.loads(r.read())
+
+    def test_helper_calls_can_turn_thinking_off(self):
+        r = self.complete(profile="ds", system="s", user="u", json=True, thinking=False, max_tokens=40)
+        self.assertTrue(r["ok"], r)
+        q = self.B.requests[-1]
+        self.assertEqual((q["thinking"], q["max_tokens"]), ({"type": "disabled"}, 40))
+        self.assertEqual(q["response_format"], {"type": "json_object"})
+        self.complete(profile="ds", system="s", user="u")
+        self.assertIsNone(self.B.requests[-1]["thinking"], "the memory helper keeps the model's default")
+        self.complete(profile="plain", system="s", user="u", thinking=False)
+        self.assertIsNone(self.B.requests[-1]["thinking"], "a model that can not turn thinking off gets nothing added")
+
+    def test_helper_calls_on_a_native_provider(self):
+        r = self.complete(profile="native", system="sys", user="u", json=True, thinking=False)
+        self.assertEqual((r["ok"], r["text"], r["usage"]), (True, "native-ok", {"in": 11, "out": 3}))
+        q = self.B.requests[-1]
+        self.assertTrue(q.get("native"))
+        self.assertEqual((q["system"], q["thinking"], q["roles"]), ("sys", {"type": "disabled"}, ["user"]))
+        self.assertNotIn("response_format", q["keys"])
+        self.assertEqual(q["key"], "keyB-0123456789")
+
     # ---- 1c: ToolSearch's answer, the placeholder tool
     def test_tool_reference_is_readable_and_placeholder_dropped(self):
         tools = TOOL + [{"name": "DeferredToolPlaceholder", "description": "never call", "input_schema": {"type": "object"},

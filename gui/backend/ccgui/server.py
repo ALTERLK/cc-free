@@ -46,6 +46,8 @@ ROUTES = [
     ("GET", r"^/api/memory$", "h_memory"),                                                    # memory helper (memory.py)
     ("GET", r"^/api/memory/note$", "h_memory_note"),
     ("POST", r"^/api/memory/(settings|consolidate|undo|delete)$", "h_memory_set"),
+    ("GET", r"^/api/autojudge$", "h_judge"),                                                   # auto-mode judge (9t)
+    ("POST", r"^/api/autojudge/settings$", "h_judge_set"),
     ("GET", r"^/api/connectors$", "h_connectors"),
     ("POST", r"^/api/connectors/(token|options|test)$", "h_connectors_set"),
     ("POST", r"^/api/sessions$", "h_create"),
@@ -469,6 +471,15 @@ class Handler(BaseHTTPRequestHandler):
         if what == "undo":
             return self._json(200, mem.undo(b.get("backup")))
         return self._json(200, mem.delete_note(b.get("dir"), str(b.get("file") or "")))
+
+    # ---- auto-mode judge (autojudge.py, DESIGN 9t) ----------------------------------------------------------------
+    def h_judge(self):
+        self.app.manager.reload_profiles()
+        profiles = [{"id": p.id, "name": p.name} for p in self.app.manager.profiles.values()]
+        self._json(200, dict(self.app.manager.judge.status(), profiles=profiles, active=bool(self.app.cfg.auto_judge)))
+
+    def h_judge_set(self):
+        self._json(200, {"settings": self.app.manager.judge.set_settings(self._body())})
 
     def h_connectors(self):
         self._json(200, {"connectors": self.app.manager.connectors.view()})

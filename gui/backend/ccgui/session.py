@@ -37,6 +37,7 @@ from .backup import TooBig
 from .config import BACKEND_MODES, ENGINE_FLAGS, ENGINE_MODE, LAUNCH_MODE, MODES, TASK_TOOLS
 from .engine import EngineGone, EngineProcess
 from .guard import LoopGuard
+from .hooks import HookHub
 from .profiles import EFFORTS, THINK_OFF
 from .sidebar import MIN_WINDOW
 from . import preview
@@ -157,6 +158,11 @@ class Session:
         self.engine_of = None                    # 9r, set by the manager: () -> the version in use
         self.on_title = None                     # G10, set by the manager: (session id, name) when the engine renamed it
         self.on_turn_end = None                  # memory helper, set by the manager: (session id, memory folder)
+        self.judge = None                        # DESIGN 9t auto-mode judge (autojudge.AutoJudge), set by the manager
+        self.hooks = HookHub()                   # DESIGN 9t: the engine's hook callbacks, answered here (hooks.py)
+        self.judge_cache = {}                    # action key -> (Judgement, user message count when judged)
+        self.turn_calls = []                     # (tool, input) of this turn's tool calls - what the judge may see
+        self.user_n = 0                          # messages the user sent (a block is only reused until the next one)
         self.commands = []                       # G10: the engine's slash commands (initialize)
         self.settings_file = None
         self.final = False                       # close() was called: never restarted again
@@ -317,7 +323,9 @@ class Session:
         self.engine = eng
         eng.start()
         try:
-            waiter = eng.control_start("initialize")     # written before _spawn returns: nothing can overtake it on stdin
+            reg = self.hooks.registration()
+            # written before _spawn returns: nothing can overtake it on stdin
+            waiter = eng.control_start("initialize", hooks=reg) if reg else eng.control_start("initialize")
             if self._thinking_off():                       # DESIGN 9s "不思考" (PROTOCOL.md 25), also before any message
                 eng.control_start("set_max_thinking_tokens", max_thinking_tokens=0)
             servers = self.conn_reg.mcp_servers(self.connectors) if self.conn_reg is not None and self.connectors else None
@@ -456,6 +464,9 @@ class Session:
         if t == "_text":
             self.launcher_text.append(ev.get("text", ""))
             return
+        if t == "control_request" and (ev.get("request") or {}).get("subtype") == "hook_callback":
+            self._hook_callback(ev, gen)
+            return
         if t == "control_request" and (ev.get("request") or {}).get("subtype") != "can_use_tool":
             self._unknown_request(ev, gen)
             return
@@ -487,7 +498,10 @@ class Session:
                     self.mode = gm
                     d = dict(d, mode=gm, engine_mode=d["mode"])
                 elif k == "tool":
-                    self.guard.on_tool(d.get("id"), d.get("name"), (self.translator.tools.get(d.get("id")) or {}).get("input"))
+                    tin = (self.translator.tools.get(d.get("id")) or {}).get("input")
+                    self.guard.on_tool(d.get("id"), d.get("name"), tin)
+                    self.turn_calls.append((str(d.get("name") or ""), tin))
+                    del self.turn_calls[:-30]
                 elif k == "tool_result":
                     why = self.guard.on_result(d.get("id"), d.get("ok"))
                     if why:
@@ -556,6 +570,7 @@ class Session:
                     self.workq.put(("vault", gen))              # keep the file backups this turn made (filevault.py)
                 self.inflight = max(0, self.inflight - 1)
                 self.guard.reset()
+                self.turn_calls = []
                 # A message we marked as queued that the engine never confirmed as queued reached it only after this turn
                 # ended (stdout is ordered: a confirmation would have come before this result), so it starts now. Ones the
                 # engine did confirm get their own 'started' / 'cancelled'.
@@ -655,6 +670,23 @@ class Session:
             interactive = bool(req.get("requires_user_interaction")) or tool in policy.INTERACTIVE_TOOLS
             decision = "ask" if interactive and v.level != policy.SECRET else policy.decide(mode, v)
             note = None
+            judged = None
+            if decision == "ask" and mode == "auto" and not interactive and v.level == policy.UNSURE and \
+                    not v.confirm and self.judge is not None and self.judge.enabled():
+                judged = self._judge(tool, inp, v)
+                if judged.decision == "allow":
+                    decision = "allow"
+                    with self.lock:
+                        self.guard.judge_allowed()
+                elif judged.decision == "block":
+                    with self.lock:
+                        within = self.guard.judge_block()
+                    if within:
+                        decision = "deny"
+                    else:
+                        note = "自动判断已经连续拦了几次（这次：%s），所以问你" % judged.reason
+                else:
+                    note = "自动判断没给出结果（%s），所以问你" % judged.reason
             if decision == "allow":
                 with self.lock:
                     within = self.guard.allow_auto()
@@ -670,13 +702,20 @@ class Session:
                 if not ok:
                     decision, note = "ask", "没能先备份要改动的文件（%s），所以先问你" % why
             if decision in ("allow", "deny"):
+                auto = {"level": v.level, "reason": v.reason, "mode": mode}
+                if judged is not None and judged.decision in ("allow", "block"):
+                    auto.update(reason="自动判断：" + judged.reason, judge=judged.stage, cached=judged.cached)
                 if decision == "allow":
                     body = {"behavior": "allow", "updatedInput": inp}
+                elif judged is not None and judged.decision == "block":
+                    body = {"behavior": "deny",
+                            "message": "cc-free 的自动判断拦下了这个操作：%s。请换一种做法；如果确实需要这样做，"
+                                       "先向用户说明并请用户明确同意。" % judged.reason}
                 else:
                     body = {"behavior": "deny",
                             "message": "cc-free 自动拒绝了这个操作：%s。请换一种不碰这些的做法，或请用户自己处理。" % v.reason}
                 try:
-                    self._respond(gen, rid, body, decision, auto={"level": v.level, "reason": v.reason, "mode": mode})
+                    self._respond(gen, rid, body, decision, auto=auto)
                 except SessionError:
                     pass                                    # the engine is gone; its exit handler reports that
                 return
@@ -692,6 +731,25 @@ class Session:
                     return
                 p["event"], p["verdict"], p["shown"] = card, v, True
                 self._emit(card)
+
+    def _judge(self, tool, inp, v):
+        """DESIGN 9t: ask the auto-mode judge, reusing an earlier decision about the very same action in this
+        conversation (an allow for good; a block only until the user writes again)."""
+        key = self.guard.key(tool, inp)
+        with self.lock:
+            hit = self.judge_cache.get(key)
+            msgs = list(self.texts.values())
+            calls = list(self.turn_calls)
+            n = self.user_n
+        if hit is not None and (hit[0].decision == "allow" or hit[1] == n):
+            return self.judge.remember_cached(self.id, tool, inp, hit[0])
+        j = self.judge.judge(self.id, msgs, calls, self.cwd, tool, inp, v)
+        if j.decision in ("allow", "block"):
+            with self.lock:
+                self.judge_cache[key] = (j, n)
+                while len(self.judge_cache) > 300:
+                    self.judge_cache.pop(next(iter(self.judge_cache)))
+        return j
 
     def _card(self, req, ev, v, mode, note):
         card = dict(ev)
@@ -782,6 +840,28 @@ class Session:
             text = None
         if text:
             self._emit({"type": "notice", "level": "warn", "text": text})
+
+    def _hook_callback(self, ev, gen):
+        """A hook cc-free registered in initialize (hooks.py): answered at once, on the reader thread (the engine waits)."""
+        rq = ev.get("request") or {}
+        rid = ev.get("request_id")
+        try:
+            out = self.hooks.handle(str(rq.get("callback_id") or ""), rq.get("input") or {})
+        except Exception:                         # noqa: BLE001 - a broken hook must not stall the engine
+            out = {}
+        with self.lock:
+            eng = self.engine if gen == self.gen else None
+        if eng is not None and rid:
+            try:
+                eng.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid,
+                                                                   "response": out or {}}})
+            except (EngineGone, AttributeError):
+                pass
+        hso = (out or {}).get("hookSpecificOutput") or {}
+        if hso.get("hookEventName") == "PostToolUse" and hso.get("additionalContext") and gen == self.gen:
+            tool = (rq.get("input") or {}).get("tool_name") or ""
+            self._emit({"type": "notice", "level": "info", "tool_id": rq.get("tool_use_id"),
+                        "text": "%s 返回的内容里有像是写给 AI 的指令，已提醒模型这是数据、不要照做" % tool})
 
     def _unknown_request(self, ev, gen):
         """A request from the engine that cc-free does not know (a newer engine may add kinds that wait for an answer):
@@ -1090,6 +1170,7 @@ class Session:
                 self.queued[muuid] = {"text": text, "acked": False}
             _remember(self.sent, muuid, muuid)
             _remember(self.texts, muuid, text)
+            self.user_n += 1
             if not self.turn_t0:                   # (also the first message, sent while the engine still starts)
                 self.turn_t0 = time.time()
             if self.state == "idle":

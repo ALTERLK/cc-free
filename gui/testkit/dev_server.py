@@ -64,6 +64,17 @@ class DevGateway:
         return self.ensure()
 
 
+def dev_judge(profile, system, user, purpose):
+    """DESIGN 9t preview: a stand-in for the auto-mode judge - blocks a push the user did not ask for, allows the rest."""
+    action = user.split("<action", 1)[-1]
+    asked = user.split("</user_messages>", 1)[0]
+    block = "push" in action and "推" not in asked
+    if purpose == "judge-fast":
+        return {"ok": True, "text": json.dumps({"block": block}), "usage": {"in": 1200, "out": 5}}
+    return {"ok": True, "usage": {"in": 1250, "out": 30}, "text": json.dumps(
+        {"decision": "block" if block else "allow", "reason": "你没要求推送到远程仓库" if block else "符合你的要求"}, ensure_ascii=False)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4021)
@@ -87,8 +98,9 @@ def main():
             {"app": "notepad", "title": "无标题 - 记事本", "rect": [200, 150, 1400, 900]},
             {"app": "cmd", "title": "cmd", "rect": [1500, 200, 2400, 1000]}]}, fh)
     cfg = Config(root=ROOT, work_dir=stack.work, profiles_file=stack.profiles_file, manage_gateway=False, gateway_port=stack.gw_port, init_timeout=90,
-                 engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home}, connector_urls={"github": mcp.url},
-                 computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")])
+                 engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home, "GIT_CEILING_DIRECTORIES": RUN}, connector_urls={"github": mcp.url},
+                 computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")],
+                 judge_complete=dev_judge)
     mem = os.path.join(cfg.config_home(), "projects", "E--demo", "memory")      # memory helper: something to look at
     os.makedirs(mem, exist_ok=True)
     for fn, name, typ, desc, body in (

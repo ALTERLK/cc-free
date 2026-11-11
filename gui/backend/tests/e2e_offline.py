@@ -107,10 +107,11 @@ class E2E(unittest.TestCase):
         cls.desk_spec = os.path.join(cls.stack.cfg_dir, "desktop.json")
         cls.desk_log = os.path.join(cls.stack.cfg_dir, "desktop-actions.jsonl")
         cfg = Config(root=ROOT, work_dir=cls.stack.work, profiles_file=cls.stack.profiles_file, manage_gateway=False, init_timeout=90,
-                     memory_helper=False,
+                     memory_helper=False, auto_judge=False,
                      engine_tmp=cls.tmp, connector_urls={"github": cls.mcp.url},
                      computer_args=["--fake-desktop", cls.desk_spec, "--fake-log", cls.desk_log],
-                     engine_env={"CC_FREE_ENV": cls.stack.env_file, "CC_FREE_HOME": cls.stack.home})
+                     engine_env={"CC_FREE_ENV": cls.stack.env_file, "CC_FREE_HOME": cls.stack.home,
+                                 "GIT_CEILING_DIRECTORIES": os.path.dirname(cls.stack.work)})
         cls.manager = SessionManager(cfg)
         cls.app = App(cfg, cls.manager, None, token="e2e-launch-token")
         cls.httpd = make_server(cls.app, 0)

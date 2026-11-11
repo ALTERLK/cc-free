@@ -51,6 +51,8 @@ class Config:
     computer_args: list = field(default_factory=list)      # G9 tests: extra computer_mcp.py arguments (a fake desktop)
     memory_helper: bool = True                   # the memory helper (memory.py); tests that count model requests turn it off
     memory_complete: Optional[object] = None     # tests: a fake memory model (profile, system, user, purpose) -> {ok, text, usage}
+    auto_judge: bool = True                      # DESIGN 9t: 自动 asks a model about uncertain actions before showing a card
+    judge_complete: Optional[object] = None      # tests: a fake judge model, same shape as memory_complete
 
     def __post_init__(self):
         r = self.root
