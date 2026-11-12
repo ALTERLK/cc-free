@@ -53,6 +53,8 @@ class Config:
     memory_complete: Optional[object] = None     # tests: a fake memory model (profile, system, user, purpose) -> {ok, text, usage}
     auto_judge: bool = True                      # DESIGN 9t: 自动 asks a model about uncertain actions before showing a card
     judge_complete: Optional[object] = None      # tests: a fake judge model, same shape as memory_complete
+    experience: bool = True                      # DESIGN 9u: memory delivery, experience, finish check, history tools
+    experience_complete: Optional[object] = None # tests: a fake model for the experience learner
 
     def __post_init__(self):
         r = self.root

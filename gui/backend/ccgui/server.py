@@ -47,6 +47,8 @@ ROUTES = [
     ("GET", r"^/api/memory/note$", "h_memory_note"),
     ("POST", r"^/api/memory/(settings|consolidate|undo|delete)$", "h_memory_set"),
     ("GET", r"^/api/autojudge$", "h_judge"),                                                   # auto-mode judge (9t)
+    ("GET", r"^/api/experience$", "h_exp"),                                                    # experience (9u)
+    ("POST", r"^/api/experience/(settings|rule|add|import)$", "h_exp_set"),
     ("POST", r"^/api/autojudge/settings$", "h_judge_set"),
     ("GET", r"^/api/connectors$", "h_connectors"),
     ("POST", r"^/api/connectors/(token|options|test)$", "h_connectors_set"),
@@ -480,6 +482,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def h_judge_set(self):
         self._json(200, {"settings": self.app.manager.judge.set_settings(self._body())})
+
+    # ---- experience (experience.py, DESIGN 9u) --------------------------------------------------------------------
+    def h_exp(self):
+        self._json(200, dict(self.app.manager.experience.view(), active=bool(self.app.cfg.experience)))
+
+    def h_exp_set(self, what):
+        exp = self.app.manager.experience
+        b = self._body()
+        if what == "settings":
+            return self._json(200, {"settings": exp.set_settings(b)})
+        if what == "rule":
+            return self._json(200, exp.update_rule(str(b.get("id") or ""), b))
+        if what == "add":
+            r = exp.add_rule(b, source="user")
+            return self._json(200, {"ok": bool(r), "error": None if r else "内容太短、像密钥，或已经太多条"})
+        return self._json(200, exp.import_rules(b.get("rules")))
 
     def h_connectors(self):
         self._json(200, {"connectors": self.app.manager.connectors.view()})

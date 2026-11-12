@@ -10,7 +10,7 @@ import re
 # Every flag cc-free puts on an engine's command line (config.ENGINE_FLAGS, session.py, profiles.py, manager.py).
 # Several are not in `claude --help` (hidden), so a new version could drop one without saying so: the check looks for
 # each in the engine binary itself. tests/test_engines.py keeps this list in step with the code.
-USED_FLAGS = ("--allowedTools", "--autocompact", "--effort", "--fork-session", "--include-partial-messages",
+USED_FLAGS = ("--allowedTools", "--autocompact", "--mcp-config", "--effort", "--fork-session", "--include-partial-messages",
               "--input-format", "--no-session-persistence", "--output-format", "--permission-mode",
               "--permission-prompt-tool", "--permission-prompts", "--replay-user-messages", "--resume",
               "--resume-session-at", "--rewind-files", "--session-id", "--settings", "--strict-mcp-config",

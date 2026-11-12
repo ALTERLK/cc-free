@@ -38,6 +38,9 @@ from .config import BACKEND_MODES, ENGINE_FLAGS, ENGINE_MODE, LAUNCH_MODE, MODES
 from .engine import EngineGone, EngineProcess
 from .guard import LoopGuard
 from .hooks import HookHub
+from . import recall, selftools
+from .experience import CORRECTION
+from .memory import user_dir
 from .profiles import EFFORTS, THINK_OFF
 from .sidebar import MIN_WINDOW
 from . import preview
@@ -83,6 +86,28 @@ def _remember(od, k, v):
     od.move_to_end(k)
     while len(od) > MAX_REMEMBER:
         od.popitem(last=False)
+
+
+_VERIFY = re.compile(r"\b(?:py\.?test|pytest|unittest|tox|nox|jest|vitest|mocha|cargo\s+(?:test|build|run|check)|"
+                     r"go\s+(?:test|build|run|vet)|make|cmake|ninja|msbuild|dotnet|mvn|gradlew?|npm\s+(?:test|run|start)|"
+                     r"pnpm|yarn|npx|tsc|deno|bun|node\s+\S|python[0-9.]*\s|py\s|ruff|mypy|eslint|flake8|pylint|"
+                     r"run_tests|test\w*\.(?:py|js|ts|sh|ps1)|\.\/\S+|bash\s+\S+\.sh|php|ruby|rspec|java\s)", re.I)
+_DOC_EXT = (".md", ".markdown", ".txt", ".rst", ".adoc", ".log", ".csv")
+
+
+def _doc_file(path):
+    return str(path).lower().endswith(_DOC_EXT)
+
+
+def _rules_text(rules, lead):
+    return lead + "\n" + "\n".join("- " + r["do"] for r in rules)
+
+
+def blank_note(text):
+    if not text:
+        return text
+    from .memory import blank_secrets
+    return blank_secrets(text)
 
 
 def _rule_dir(content):
@@ -159,7 +184,15 @@ class Session:
         self.on_title = None                     # G10, set by the manager: (session id, name) when the engine renamed it
         self.on_turn_end = None                  # memory helper, set by the manager: (session id, memory folder)
         self.judge = None                        # DESIGN 9t auto-mode judge (autojudge.AutoJudge), set by the manager
-        self.hooks = HookHub()                   # DESIGN 9t: the engine's hook callbacks, answered here (hooks.py)
+        self.hooks = HookHub(host=self)          # DESIGN 9t/9u: the engine's hook callbacks, answered here (hooks.py)
+        self.experience = None                   # DESIGN 9u (experience.Experience), set by the manager
+        self.delivered = set()                   # memory notes already put in this conversation ("label:file")
+        self.rules_sent = set()                  # experience rules already put in this conversation (ids)
+        self.prompts_seen = 0
+        self.edited = collections.OrderedDict()  # files the model changed in this conversation (for the compaction notes)
+        self.turn_results = []                   # (tool, ok, error excerpt, input) of this turn - the learner's signals
+        self.stop_nudged = False                 # the finish check spoke this turn already
+        self.compact_note = None
         self.judge_cache = {}                    # action key -> (Judgement, user message count when judged)
         self.turn_calls = []                     # (tool, input) of this turn's tool calls - what the judge may see
         self.user_n = 0                          # messages the user sent (a block is only reused until the next one)
@@ -255,8 +288,15 @@ class Session:
         # given here either: a server from --mcp-config can not be removed again while the engine runs, only one added with
         # mcp_set_servers can (PROTOCOL.md 20, Q36) - so they are all added right after initialize (_spawn)
         argv.append("--strict-mcp-config")
+        if self._self_tools():                     # DESIGN 9u 3d: cc-free's own in-process server (selftools.py), for good
+            argv += ["--mcp-config", self._self_tools_file()]
+        allowed = []
         if self.cfg.task_tools and self.profile.tools == "on":
-            argv += ["--allowedTools", TASK_TOOLS]      # a profile's own tool list decides for itself
+            allowed.append(TASK_TOOLS)                  # a profile's own tool list decides for itself
+        if self._self_tools():                     # read-only and answered by us: never a card, in any mode
+            allowed += ["mcp__%s__%s" % (selftools.SERVER, t["name"]) for t in selftools.TOOLS]
+        if allowed:
+            argv += ["--allowedTools", ",".join(allowed)]
         if self.incognito:
             argv.append("--no-session-persistence")
         if self.fork:                              # (PROTOCOL.md 18) the engine copies the origin's branch up to 'at'
@@ -323,9 +363,8 @@ class Session:
         self.engine = eng
         eng.start()
         try:
-            reg = self.hooks.registration()
             # written before _spawn returns: nothing can overtake it on stdin
-            waiter = eng.control_start("initialize", hooks=reg) if reg else eng.control_start("initialize")
+            waiter = eng.control_start("initialize", **self._init_fields())
             if self._thinking_off():                       # DESIGN 9s "不思考" (PROTOCOL.md 25), also before any message
                 eng.control_start("set_max_thinking_tokens", max_thinking_tokens=0)
             servers = self.conn_reg.mcp_servers(self.connectors) if self.conn_reg is not None and self.connectors else None
@@ -467,6 +506,9 @@ class Session:
         if t == "control_request" and (ev.get("request") or {}).get("subtype") == "hook_callback":
             self._hook_callback(ev, gen)
             return
+        if t == "control_request" and (ev.get("request") or {}).get("subtype") == "mcp_message":
+            threading.Thread(target=self._mcp_message, args=(ev, gen), daemon=True, name="mcp-" + self.id[:8]).start()
+            return
         if t == "control_request" and (ev.get("request") or {}).get("subtype") != "can_use_tool":
             self._unknown_request(ev, gen)
             return
@@ -503,6 +545,7 @@ class Session:
                     self.turn_calls.append((str(d.get("name") or ""), tin))
                     del self.turn_calls[:-30]
                 elif k == "tool_result":
+                    self._note_result(d)
                     why = self.guard.on_result(d.get("id"), d.get("ok"))
                     if why:
                         self.workq.put(("stop", gen, why))
@@ -559,6 +602,7 @@ class Session:
             if t == "result":
                 self.pending.clear()
                 self.has_turns = True
+                self._turn_signals(ev)
                 if self.on_turn_end is not None and not self.incognito and self.translator.memory_dir:
                     try:
                         self.on_turn_end(self.id, self.translator.memory_dir)   # memory.py: queued, runs in its own thread
@@ -571,6 +615,8 @@ class Session:
                 self.inflight = max(0, self.inflight - 1)
                 self.guard.reset()
                 self.turn_calls = []
+                self.turn_results = []
+                self.stop_nudged = False
                 # A message we marked as queued that the engine never confirmed as queued reached it only after this turn
                 # ended (stdout is ordered: a confirmation would have come before this result), so it starts now. Ones the
                 # engine did confirm get their own 'started' / 'cancelled'.
@@ -840,6 +886,194 @@ class Session:
             text = None
         if text:
             self._emit({"type": "notice", "level": "warn", "text": text})
+
+    # ---- DESIGN 9u: memory, experience, the finish check, compaction notes, the history tools ------------------------
+    def _self_tools(self):
+        return self.experience is not None and self.history is not None and self.profile.tools == "on"
+
+    def _self_tools_file(self):
+        d = self.cfg.gui_dir("launch")
+        path = os.path.join(d, "ccfree-mcp.json")
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(selftools.config_json())
+        except OSError:
+            pass
+        return path
+
+    def _init_fields(self):
+        f = {}
+        reg = self.hooks.registration() if self.experience is not None else HookHub().registration()
+        if reg:
+            f["hooks"] = reg
+        if self.experience is not None and self.profile.tools == "on":
+            try:
+                text = self.experience.system_text(self.profile.model)
+            except Exception:                     # noqa: BLE001 - no experience is better than no engine
+                text = ""
+            if text:
+                f["appendSystemPrompt"] = text
+        if self._self_tools():
+            f["sdkMcpServers"] = [selftools.SERVER]
+        return f
+
+    def _mcp_message(self, ev, gen):
+        rq = ev.get("request") or {}
+        rid = ev.get("request_id")
+        if rq.get("server_name") == selftools.SERVER and self.history is not None:
+            resp = selftools.handle(rq.get("message") or {}, self.history, self.id)
+            body = {"subtype": "success", "request_id": rid, "response": {"mcp_response": resp}}
+        else:
+            body = {"subtype": "error", "request_id": rid, "error": "unknown server %s" % rq.get("server_name")}
+        with self.lock:
+            eng = self.engine if gen == self.gen else None
+        if eng is not None and rid:
+            try:
+                eng.send({"type": "control_response", "response": body})
+            except (EngineGone, AttributeError):
+                pass
+
+    def _note_result(self, d):
+        """(under self.lock) A tool finished: what the learner and the compaction notes need."""
+        known = self.translator.tools.get(d.get("id")) or {}
+        name, inp = str(known.get("name") or ""), known.get("input") if isinstance(known.get("input"), dict) else {}
+        out = (d.get("out") or {}).get("text") or ""
+        self.turn_results.append((name, bool(d.get("ok")), "" if d.get("ok") else out[:400], inp))
+        del self.turn_results[:-40]
+        path = inp.get("file_path") or inp.get("notebook_path")
+        if d.get("ok") and name in EDIT_TOOLS + ("NotebookEdit",) and isinstance(path, str):
+            _remember(self.edited, path, True)
+
+    def _turn_signals(self, ev):
+        """(under self.lock, at a result) Did this turn teach something? -> the experience learner (its own thread)."""
+        if self.experience is None or self.incognito:
+            return
+        sig = {}
+        last = next(reversed(self.texts.values()), "") if self.texts else ""
+        # a correction answers an earlier answer: the first message ("the result is wrong, fix it") is a bug report
+        if self.prompts_seen >= 2 and isinstance(last, str) and CORRECTION.search(last):
+            sig["correction"] = last[:600]
+        fixed = []
+        for i, (name, ok, err, inp) in enumerate(self.turn_results):
+            if not ok and name and any(n == name and o for n, o, _e, _i in self.turn_results[i + 1:]):
+                after = next(x for x in self.turn_results[i + 1:] if x[0] == name and x[1])
+                fixed.append({"tool": name, "error": err, "input": json.dumps(after[3], ensure_ascii=False)[:300]})
+        if fixed:
+            sig["fixed"] = fixed[:3]
+        if ev.get("subtype") != "success" or ev.get("is_error"):
+            sig["stopped"] = True
+        if sig:
+            try:
+                self.experience.turn_ended(self.id, sig)
+            except Exception:                     # noqa: BLE001
+                pass
+
+    def user_memory_dir(self):
+        return user_dir(self.cfg.config_home())
+
+    def on_prompt(self, inp):
+        """UserPromptSubmit: the memory notes and the experience rules that fit this message (recall.py, experience.py)."""
+        if self.experience is None:
+            return ""
+        prompt = str((inp or {}).get("prompt") or "")
+        parts, notes = [], []
+        with self.lock:
+            first = self.prompts_seen == 0
+            self.prompts_seen += 1
+            delivered = set(self.delivered)
+            sent = set(self.rules_sent)
+        if self.experience.on("deliver_memory") and not self.incognito:
+            proj = recall.memory_dir_of((inp or {}).get("transcript_path")) or self.translator.memory_dir
+            notes = recall.pick(prompt, [("project", proj), ("user", self.user_memory_dir())], delivered, first=first)
+            if notes:
+                parts.append(recall.render(notes))
+        rules = self.experience.matching(prompt, exclude=sent)
+        if rules:
+            parts.append(_rules_text(rules, "cc-free experience: rules learned from this user's earlier corrections that "
+                                            "apply to this message:"))
+        with self.lock:
+            self.delivered.update(n["key"] for n in notes)
+            self.rules_sent.update(r["id"] for r in rules)
+        if notes or rules:
+            self._emit({"type": "notice", "level": "info", "context": True, "text": "已带上%s" % "；".join(
+                ([("相关记忆：" + "、".join(n.get("description") or n["name"] for n in notes)[:200])] if notes else []) +
+                ([("经验：" + "、".join(r["do"] for r in rules)[:200])] if rules else []))})
+        return "\n\n".join(parts)
+
+    def on_pre_tool(self, inp):
+        """PreToolUse: experience rules about this tool or what it touches (shown with its result, for the next step)."""
+        if self.experience is None:
+            return ""
+        tool = str((inp or {}).get("tool_name") or "")
+        with self.lock:
+            sent = set(self.rules_sent)
+        rules = self.experience.matching(json.dumps((inp or {}).get("tool_input") or {}, ensure_ascii=False)[:4000],
+                                         tool=tool, exclude=sent)
+        if not rules:
+            return ""
+        with self.lock:
+            self.rules_sent.update(r["id"] for r in rules)
+        return _rules_text(rules, "cc-free experience for this step (learned from this user's corrections):")
+
+    def on_stop(self, inp):
+        """Stop: the finish check (3g) - files changed in this turn but nothing run since the last change."""
+        if self.experience is None or not self.experience.on("finish_check"):
+            return None
+        with self.lock:
+            if self.stop_nudged:
+                return None
+            calls = list(self.turn_calls)
+        last_edit, changed = -1, []
+        home = os.path.normcase(os.path.abspath(self.cfg.config_home()))
+        for i, (name, ti) in enumerate(calls):
+            ti = ti if isinstance(ti, dict) else {}
+            path = ti.get("file_path") or ti.get("notebook_path")
+            if name in EDIT_TOOLS + ("NotebookEdit",) and isinstance(path, str) and not _doc_file(path) and \
+                    not os.path.normcase(os.path.abspath(os.path.join(self.cwd, path))).startswith(home):
+                last_edit = i
+                changed.append(os.path.basename(path))
+        if last_edit < 0:
+            return None
+        for name, ti in calls[last_edit + 1:]:
+            if name in ("Bash", "PowerShell") and isinstance(ti, dict) and _VERIFY.search(str(ti.get("command") or "")):
+                return None
+        with self.lock:
+            self.stop_nudged = True
+        names = "、".join(dict.fromkeys(changed))[:200]
+        self._emit({"type": "notice", "level": "info", "text": "cc-free 提醒模型：这一轮改了 %s，还没运行测试或程序验证，先验证再结束" % names})
+        return ("Before you finish: this turn changed %s but ran no test, build or program after the last change. Run the "
+                "check that fits (the project's tests, a build, or the program itself) and fix what it shows. If it really "
+                "cannot be checked here, say so plainly in your answer instead." % names)
+
+    def on_precompact(self, inp):
+        """PreCompact: keep what a summary tends to lose, to give back after the compaction (3c)."""
+        with self.lock:
+            msgs = [m for m in self.texts.values() if isinstance(m, str) and m.strip() and not m.lstrip().startswith("/")][-8:]
+            files = list(self.edited)[-25:]
+            steps = ["%s %s" % (n, str((i or {}).get("command") or (i or {}).get("file_path") or "")[:80]) for n, i in
+                     (self.turn_calls[-8:] if isinstance(self.turn_calls, list) else []) if isinstance(i, dict)]
+        lines = ["cc-free session notes, saved just before this conversation was compacted. Use them with the summary:"]
+        if msgs:
+            lines.append("What the user asked, oldest first:")
+            lines += ["- " + " ".join(m.split())[:300] for m in msgs]
+        if files:
+            lines.append("Files changed in this conversation: " + ", ".join(files))
+        if steps:
+            lines.append("Last steps before the compaction: " + "; ".join(steps))
+        note = "\n".join(lines) if len(lines) > 1 else None
+        with self.lock:
+            self.compact_note = blank_note(note)
+
+    def on_session_start(self, inp):
+        """SessionStart (source compact): give the notes back; memory and rules may be delivered again."""
+        if (inp or {}).get("source") != "compact":
+            return ""
+        with self.lock:
+            self.delivered.clear()
+            self.rules_sent.clear()
+            note, self.compact_note = self.compact_note, None
+        return note or ""
 
     def _hook_callback(self, ev, gen):
         """A hook cc-free registered in initialize (hooks.py): answered at once, on the reader thread (the engine waits)."""

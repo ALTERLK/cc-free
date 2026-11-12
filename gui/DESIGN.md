@@ -873,3 +873,73 @@ esults\g10_deepseek.json`）
   - 设置页的"自动模式"一节，以及 375px 浅色。
 
 **教训**：预览和测试的工作目录在 `E:\cc-free\gui\testkit\run` 下，在 cc-free 仓库里面。预览里脚本化的 `git push` 曾把真实仓库推了上去（推的是用户已同意提交的 `0392c47`）。现在 `harness.py`、`dev_server.py`、`e2e_offline.py` 给引擎设了 `GIT_CEILING_DIRECTORIES`，预览里也不再写会推送的命令。
+
+## 9u. 记忆主动送到、注入经验（2026-11-29，阶段 3）
+
+用户要求：记忆机制影响体验，希望给它注入"经验"少走弯路，并且越用越聪明。依据 *Delivery, Not Storage*（模型几乎不自己翻记忆，harness 主动送才有用）和 *Cortex*（从纠正里提炼的短规则对小模型帮助最大）。全部走阶段 0 测好的引擎能力：`initialize.hooks` 回调、`appendSystemPrompt`、进程内 MCP（PROTOCOL §25）。
+
+**引擎收到什么**（`Session._init_fields`，每次启动引擎）
+- `appendSystemPrompt`：经验包 `experience.SEED`（约 1 千 token：Git Bash 路径、`python -X utf8`、heredoc 吃反斜杠改用 Write、保留换行符、先读再改、改完要验证、任务清单、失败别原样重试、删前先看、不碰密钥、不越界、用用户的语言并总结）+ 按模型家族的提醒（DeepSeek / GLM / Qwen）+ 生效且没有触发条件的学到的经验（最多 1600 字）。在系统提示词里，压缩后也在，服务商能缓存。
+- `hooks`：UserPromptSubmit、PreToolUse、PostToolUse（防注入，9t）、Stop、PreCompact、SessionStart，全部不带 matcher，由后端在读线程上直接应答（`hooks.HookHub` → `Session.on_*`）。出错一律当没有回答，不影响引擎。
+- `--mcp-config <gui>\launch\ccfree-mcp.json`（`{"type": "sdk"}`）+ `sdkMcpServers: ["ccfree"]`：cc-free 自己的只读工具；两个工具名加进 `--allowedTools`，任何模式都不弹卡。
+- 设置 `experience=False`（测试默认）时只剩 9t 的防注入回调。
+
+**3a 每条消息送相关记忆**（`ccgui\recall.py`，UserPromptSubmit）
+- 来源：这个项目的记忆文件夹（由 `transcript_path` 推出，等于引擎的 `memory_paths.auto`）+ 用户级文件夹。
+- 打分不调用模型：英文词（3 个字母以上）、中文两字词、文件名（权重 3）；名字和描述算双倍；按笔记长度开方折算；低于 2 分不送。对话的第一条消息时，用户级里"关于你 / 做事方式"的笔记一定带上。
+- 每条最多 5 条笔记、约 4500 字；同一条在一个对话里只送一次，压缩之后可以再送。无痕对话不读记忆。
+- 同时送生效的、触发条件对得上这条消息的经验（关键词、路径通配、工具名），也是每个对话只送一次。
+- 界面上出一行提示："已带上相关记忆：…；经验：…"（`notice` 带 `context: true`）。送进去的内容存在转录的 `attachment`（`hook_additional_context`）里，历史里看不到。
+
+**3b 记忆分层**（`memory.py`）
+- 用户级：`<配置目录>\projects\cc-free-user\memory`，跨项目都成立的（你是谁、语言、通用习惯）。
+- 项目级：引擎自己的记忆文件夹，照旧。
+- 记忆助手提取时每条带 `scope: user|project`，分开写进两个文件夹，各自备份、各自一条记录，都能撤销。提示词里同时给出两边已有的记忆。
+
+**3c 压缩不丢事**
+- PreCompact：记下用户最近 8 条消息（斜杠命令不算）、这个对话改过的文件、最后几步操作。
+- SessionStart（`source: compact`）：作为附加上下文送回，同时清空"已送过"的记录，记忆和经验可以再送。
+
+**3d 查以前的对话**（`ccgui\selftools.py`）
+- `search_history {query, limit}`：底层是现有的历史搜索，结果是 id、标题、时间、目录、片段；不含当前对话。
+- `read_history {id, max_chars}`：读一个旧对话的用户消息和回答（不带工具输出），默认 8000 字。
+- 抹掉像密钥的字符串。索引出错时返回 `isError`，不会卡住引擎。
+
+**3f 越用越聪明**（`ccgui\experience.py`）
+- 一轮结束时（`Session._turn_signals`）看三类信号：
+  - 用户纠正（对话的第二条消息起，命中 `CORRECTION`，例如"不对""我说的是""wrong"）；第一条消息里的"结果不对"是报告问题，不算；
+  - 同一个工具先失败、后来又成功；
+  - 这一轮没正常结束（被停下）。
+- 有信号才排进后台队列，用记忆助手的模型调一次 `/_cc/complete`（`thinking:false`，最多 900 输出 token）。只发这个对话新增的部分（自己的游标）+ 现有经验的 id。
+- 模型最多给 2 条 `{when, do, why}`，或者 `same_as` 指向已有的一条。和已有的一条写法一样（去掉空白标点后相同）也算重复。
+- 新的一条是"候选"；出现第 2 次自动生效；用户点"采纳"立即生效。像密钥的拒收。
+
+**3g 结束前自检**（Stop）
+- 这一轮改过非文档文件（不在配置目录里），并且最后一次修改之后没有跑过测试、构建或程序（`_VERIFY`：pytest、unittest、npm test、cargo、go、`python x.py`、`./x` …），就回 `decision: block`，让模型先验证，验证不了就直说。
+- 每轮最多一次；引擎再次 Stop 带 `stop_hook_active` 时一律放行。界面上出一行提示。
+
+**3h 设置 → 经验**（`/api/experience`、`/api/experience/(settings|rule|add|import)`）
+- 四个开关：经验包、每条消息送记忆、结束前自检、从纠正里学习。
+- 可以查看经验包全文。
+- 经验列表：候选排在前面。每条显示状态、触发条件、来源、用到几次、出现几次、原因；30 天没用到的标"很久没用到"。
+- 操作：采纳 / 关闭 / 打开、编辑（内容和触发条件，逗号分隔，自动分成关键词、路径、工具）、删除、添加一条、导入（JSON 文件，没标状态的作为候选）、导出。
+- 最近 10 次学习的结果和 token。
+- 数据在 `<gui>\experience.json`。
+
+**测试**
+- `tests\test_experience.py`（23 项）：
+  - recall：分词、只送相关的一次、第一条消息带用户偏好、预算、抹密钥；
+  - 经验：系统提示词的组成、触发与命中计数、校验、编辑 / 采纳 / 删除 / 导入导出、学成候选再到生效、改写的重复也算、关掉 / 没信号 / 坏回答 / 密钥；
+  - selftools：协议、搜索不含自己、索引坏了也不崩、`policy` 放行；
+  - 用户级记忆分流；
+  - 会话里经假引擎：启动参数、关掉后只剩防注入、记忆只送一次并有提示、自检只提醒一次（跑过测试、改文档、关掉都不提醒）、压缩笔记送回、历史工具经引擎调用、第一条消息不算纠正、纠正进学习、生效的经验在 PreToolUse 送达。
+- 假引擎：`initialize.hooks` 的全部事件、Stop 的 block、`/compact` 前后的回调、`type: "sdk"` 的服务器走 `mcp_message`。
+- `enginecheck.USED_FLAGS` 加 `--mcp-config`。
+- 浏览器（真引擎 + 网关 + 离线假模型）：
+  - 记忆和经验随消息送达，转录里是 `hook_additional_context`；
+  - 改了 calc.py 不跑测试 → 提醒一次，引擎接着跑；跑了测试 → 不提醒；
+  - 进程内历史搜索返回上一个对话；
+  - `/compact` 之后会话笔记由 SessionStart 送回；
+  - 设置页"经验"一节的采纳、编辑；375px 浅色。
+
+**留意**：预览的工作目录在 cc-free 仓库里面。引擎的 Bash 工具遵守 `GIT_CEILING_DIRECTORIES`，但引擎启动时自己拍的 git 状态快照（转录里的 `session_context.gitStatus`）没有遵守，会看到 cc-free 仓库的改动。只发给离线假模型，没有外传；以后可以考虑把预览工作目录移到仓库外面。
