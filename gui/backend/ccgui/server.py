@@ -49,6 +49,8 @@ ROUTES = [
     ("GET", r"^/api/autojudge$", "h_judge"),                                                   # auto-mode judge (9t)
     ("GET", r"^/api/experience$", "h_exp"),                                                    # experience (9u)
     ("POST", r"^/api/experience/(settings|rule|add|import)$", "h_exp_set"),
+    ("GET", r"^/api/prompt$", "h_prompt"),                                                     # prompt help (9v)
+    ("POST", r"^/api/prompt/(enhance|settings)$", "h_prompt_set"),
     ("POST", r"^/api/autojudge/settings$", "h_judge_set"),
     ("GET", r"^/api/connectors$", "h_connectors"),
     ("POST", r"^/api/connectors/(token|options|test)$", "h_connectors_set"),
@@ -498,6 +500,30 @@ class Handler(BaseHTTPRequestHandler):
             r = exp.add_rule(b, source="user")
             return self._json(200, {"ok": bool(r), "error": None if r else "内容太短、像密钥，或已经太多条"})
         return self._json(200, exp.import_rules(b.get("rules")))
+
+    # ---- prompt help (enhance.py, DESIGN 9v) -----------------------------------------------------------------------
+    def h_prompt(self):
+        self.app.manager.reload_profiles()
+        profiles = [{"id": p.id, "name": p.name} for p in self.app.manager.profiles.values()]
+        self._json(200, dict(self.app.manager.enhancer.status(), profiles=profiles))
+
+    def h_prompt_set(self, what):
+        enh = self.app.manager.enhancer
+        b = self._body()
+        if what == "settings":
+            return self._json(200, {"settings": enh.set_settings(b)})
+        sid = str(b.get("sid") or "")
+        s = None
+        if sid:
+            try:
+                s = self.app.manager.get(sid)
+            except Exception:                                    # noqa: BLE001 - a closed conversation: no context from it
+                s = None
+        cwd = s.cwd if s is not None else str(b.get("cwd") or "")
+        if not cwd or not os.path.isdir(cwd):
+            cwd = self.app.cfg.work_dir
+        incog = bool(s.incognito) if s is not None else bool(b.get("incognito"))
+        self._json(200, enh.enhance(b.get("text"), cwd=cwd, sid=sid or None, session=s, incognito=incog))
 
     def h_connectors(self):
         self._json(200, {"connectors": self.app.manager.connectors.view()})

@@ -152,6 +152,12 @@
   const btnEffort = h("button", { class: "pill effort", type: "button", "aria-label": "思考强度" });
   const btnCtx = h("button", { class: "pill ctx", type: "button", "aria-label": "上下文用量", hidden: true });      // G10
   const btnSend = h("button", { class: "send", type: "button", "aria-label": "发送" });
+  /* DESIGN 9v: ✨ = a cheap model rewrites the draft with the conversation, the project's files and the memory; the result
+   * goes back into the box for the user to check (撤销 puts the draft back). Ctrl+Shift+E does the same. */
+  const btnEnh = h("button", { class: "pill enh", type: "button", "aria-label": "优化这条消息", hidden: true,
+    title: "优化这条消息：按对话、项目文件和记忆把它写得更具体（Ctrl+Shift+E，用记忆助手的模型，约几千 token）" }, CF.iconEl("sparkle"));
+  const enhBar = h("div", { class: "banner enh-bar", hidden: true, role: "status" }, CF.iconEl("sparkle"), h("span", { class: "bt" }),
+    h("button", { class: "b-act", type: "button", text: "撤销" }));
   const banner = h("div", { class: "banner", hidden: true }, CF.iconEl("warn"), h("span"));
   /* red bars: 跳过权限确认 is on (always visible while it is) / the engine stopped and can be reconnected */
   const skipBar = h("div", { class: "banner danger", hidden: true, role: "status" }, CF.iconEl("warn"),
@@ -165,8 +171,8 @@
   const fileIn = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
   /* G8: the "+" menu - add a file or picture, switch connectors (GitHub ...) on / off for this conversation */
   const btnClip = h("button", { class: "pill clip", type: "button", "aria-label": "添加文件、图片或连接器", "aria-haspopup": "menu" });
-  const composer = h("div", { class: "composer" }, restartBar, skipBar, banner, attachRow, input,
-    h("div", { class: "cbar" }, h("div", { class: "l" }, btnClip, btnMode, btnIncog), h("div", { class: "r" }, btnCtx, btnModel, btnEffort, btnSend)), fileIn);
+  const composer = h("div", { class: "composer" }, restartBar, skipBar, banner, enhBar, attachRow, input,
+    h("div", { class: "cbar" }, h("div", { class: "l" }, btnClip, btnMode, btnIncog), h("div", { class: "r" }, btnCtx, btnEnh, btnModel, btnEffort, btnSend)), fileIn);
   const composerWrap = h("div", { class: "composer-wrap" }, btnJump, composer, hint);
 
   /* ---------- G10: "/" commands and "@" files - a list above the box while typing (the caret stays in the box) ---------- */
@@ -1085,6 +1091,9 @@
       btnSend.title = stopMode ? "停止 (Esc)" : "发送 (Enter)";
     }
     btnSend.disabled = ended || S.creating || (!busy && empty);
+    btnEnh.hidden = ended || input.value.trim().length < 2 || (input.value.trim().startsWith("/") && !/\s/.test(input.value.trim()));
+    btnEnh.disabled = S.creating || !!S.enhancing;
+    btnEnh.classList.toggle("busy", !!S.enhancing);
     hint.textContent = hintText(ls);
     btnJump.hidden = !ls || ls.thread.follow;
     renderCtx();
@@ -1103,6 +1112,39 @@
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
   });
   btnSend.addEventListener("click", () => { const ls = act(); if (ls && ls.busy && !input.value.trim() && !S.att.length) stop(); else send(); });
+
+  /* ---------- DESIGN 9v: 优化 (rewrite the draft) ---------- */
+  let enhPrev = null;                                    // {before, after}: what 撤销 puts back while the box still holds `after`
+  function enhHide() { enhBar.hidden = true; enhPrev = null; }
+  async function enhance() {
+    const draft = input.value.trim();
+    if (draft.length < 2 || S.enhancing || S.creating) return;
+    const ls = act();
+    S.enhancing = true;
+    renderComposer();
+    try {
+      const r = await CF.api.post("/api/prompt/enhance", { text: draft, sid: ls ? ls.id : undefined, incognito: ls ? undefined : S.incog || undefined });
+      if (!r || !r.ok) { CF.toast((r && r.error) || "没有优化成"); return; }
+      if (input.value.trim() !== draft) { CF.toast("优化期间你改了内容，没有替换"); return; }
+      if (r.prompt.trim() === draft) { CF.toast("已经写得很清楚了，没有改"); return; }
+      setInput(r.prompt);
+      enhPrev = { before: draft, after: input.value };
+      enhBar.querySelector(".bt").textContent = "已优化" + (r.changes ? "：" + r.changes : "，看一下再发送");
+      enhBar.hidden = false;
+      input.focus({ preventScroll: true });
+    } catch (e) { CF.toast(e.message || "没有优化成"); }
+    finally { S.enhancing = false; renderComposer(); }
+  }
+  btnEnh.addEventListener("click", enhance);
+  enhBar.querySelector(".b-act").addEventListener("click", () => {
+    if (enhPrev && input.value === enhPrev.after) setInput(enhPrev.before);
+    else if (enhPrev) CF.toast("内容改过了，没法整体撤销");
+    enhHide();
+    input.focus({ preventScroll: true });
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === "E" || e.key === "e")) { e.preventDefault(); enhance(); }
+  });
   btnJump.addEventListener("click", () => { const ls = act(); if (ls) { ls.thread.scrollBottom(); renderComposer(); } });
   skipBar.querySelector(".b-act").addEventListener("click", (e) => pickMode(e.currentTarget.dataset.back || "default"));
   restartBar.querySelector(".b-act").addEventListener("click", (e) => { const ls = act(); if (ls) reconnect(ls, e.currentTarget); });
@@ -1331,6 +1373,8 @@
   /* ---------- actions ---------- */
   async function send() {
     const typed = input.value.trim();
+    if (S.enhancing) return;                                     // the rewrite would land on top of what was sent
+    if (typed) enhHide();
     const att = S.att.slice();
     const ls = act();
     if ((!typed && !att.length) || S.creating || (ls && ls.ended)) return;

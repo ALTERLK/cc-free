@@ -186,6 +186,8 @@ class Session:
         self.judge = None                        # DESIGN 9t auto-mode judge (autojudge.AutoJudge), set by the manager
         self.hooks = HookHub(host=self)          # DESIGN 9t/9u: the engine's hook callbacks, answered here (hooks.py)
         self.experience = None                   # DESIGN 9u (experience.Experience), set by the manager
+        self.enhancer = None                     # DESIGN 9v (enhance.Enhancer): context for vague messages
+        self.last_steps = []                     # short labels of the last turn's tool calls (for a vague next message)
         self.delivered = set()                   # memory notes already put in this conversation ("label:file")
         self.rules_sent = set()                  # experience rules already put in this conversation (ids)
         self.prompts_seen = 0
@@ -614,6 +616,10 @@ class Session:
                     self.workq.put(("vault", gen))              # keep the file backups this turn made (filevault.py)
                 self.inflight = max(0, self.inflight - 1)
                 self.guard.reset()
+                if self.turn_calls:
+                    self.last_steps = ["%s %s" % (n, " ".join(str((i or {}).get("command") or (i or {}).get("file_path") or
+                                                                (i or {}).get("pattern") or "").split())[:80])
+                                       for n, i in self.turn_calls[-6:] if isinstance(i, dict) or i is None]
                 self.turn_calls = []
                 self.turn_results = []
                 self.stop_nudged = False
@@ -973,7 +979,8 @@ class Session:
         return user_dir(self.cfg.config_home())
 
     def on_prompt(self, inp):
-        """UserPromptSubmit: the memory notes and the experience rules that fit this message (recall.py, experience.py)."""
+        """UserPromptSubmit: the memory notes and the experience rules that fit this message (recall.py, experience.py),
+        and for a vague message what it most likely refers to (enhance.py)."""
         if self.experience is None:
             return ""
         prompt = str((inp or {}).get("prompt") or "")
@@ -992,9 +999,22 @@ class Session:
         if rules:
             parts.append(_rules_text(rules, "cc-free experience: rules learned from this user's earlier corrections that "
                                             "apply to this message:"))
+        vague_shown = None
+        if self.enhancer is not None:                        # DESIGN 9v 4b: a short / pointing message gets what it means
+            with self.lock:
+                edited = list(self.edited)
+                steps = list(self.last_steps)
+            try:
+                ctx, vague_shown = self.enhancer.vague_context(prompt, self.cwd, edited, steps, first=first)
+            except Exception:                         # noqa: BLE001
+                ctx = None
+            if ctx:
+                parts.append(ctx)
         with self.lock:
             self.delivered.update(n["key"] for n in notes)
             self.rules_sent.update(r["id"] for r in rules)
+        if vague_shown:
+            self._emit({"type": "notice", "level": "info", "context": True, "text": "消息比较短，已补充上下文：%s" % vague_shown})
         if notes or rules:
             self._emit({"type": "notice", "level": "info", "context": True, "text": "已带上%s" % "；".join(
                 ([("相关记忆：" + "、".join(n.get("description") or n["name"] for n in notes)[:200])] if notes else []) +
