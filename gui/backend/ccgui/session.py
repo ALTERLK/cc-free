@@ -188,6 +188,10 @@ class Session:
         self.experience = None                   # DESIGN 9u (experience.Experience), set by the manager
         self.enhancer = None                     # DESIGN 9v (enhance.Enhancer): context for vague messages
         self.last_steps = []                     # short labels of the last turn's tool calls (for a vague next message)
+        self.library = None                      # DESIGN 9w (skills.Library): the plugins that are on (--plugin-dir, MCP)
+        self.websearch = None                    # DESIGN 9w (websearch.WebSearch): mcp__ccfree__web_search
+        self.native = False                      # the profile's provider takes Anthropic's format: WebSearch works as it is
+        self.self_names = []                     # the in-process tools of this launch (selftools), fixed at _spawn
         self.delivered = set()                   # memory notes already put in this conversation ("label:file")
         self.rules_sent = set()                  # experience rules already put in this conversation (ids)
         self.prompts_seen = 0
@@ -270,6 +274,9 @@ class Session:
         auto mode (PROTOCOL.md section 17)."""
         allow = [r for r in (self.rules.rules_for(self.cwd) if self.rules is not None else []) if valid_rule(r)]
         doc = {"permissions": {"allow": allow, "deny": policy.deny_rules(self.policy_ctx())}, "useAutoModeDuringPlan": False}
+        if self._in_install_repo():
+            # The engine's startup git snapshot would show cc-free's own repository as "the project" (PROTOCOL.md 26f).
+            doc["includeGitInstructions"] = False
         d = self.cfg.gui_dir("launch")
         try:
             os.makedirs(d, exist_ok=True)
@@ -281,6 +288,33 @@ class Session:
         except OSError as e:
             raise SessionError("settings_failed", "写不了引擎的启动设置（%s）；没有密钥保护规则就不启动引擎" % type(e).__name__, 500)
         self.settings_file = path
+
+    def _in_install_repo(self):
+        """True when the project folder is inside cc-free's own folder and has no git repository of its own on the way up:
+        git (and the engine's git snapshot) would then take cc-free's repository for the project's."""
+        try:
+            root = os.path.normcase(os.path.abspath(self.cfg.root))
+            here = os.path.normcase(os.path.abspath(self.cwd))
+        except (TypeError, ValueError):
+            return False
+        if here == root or not here.startswith(root.rstrip("\\/") + os.sep):
+            return False
+        while here != root:
+            if os.path.exists(os.path.join(here, ".git")):
+                return False
+            up = os.path.dirname(here)
+            if up == here:
+                return False
+            here = up
+        return os.path.exists(os.path.join(root, ".git"))
+
+    def _install_note(self):
+        if not self._in_install_repo():
+            return ""
+        return ("The project is the current working directory (%s) and nothing above it. The folders above it (%s) are the "
+                "install of the app you run in, not part of the task: do not search, read or run git there unless the user "
+                "names a file there. This folder has no git repository of its own; `git` commands here would act on that "
+                "install's repository, so use them only if the user asks for git." % (self.cwd, self.cfg.root))
 
     def _argv(self, resume):
         argv = self.cfg.engine_prefix() + list(ENGINE_FLAGS) + ["--permission-mode", LAUNCH_MODE[self.mode]]
@@ -296,9 +330,13 @@ class Session:
         if self.cfg.task_tools and self.profile.tools == "on":
             allowed.append(TASK_TOOLS)                  # a profile's own tool list decides for itself
         if self._self_tools():                     # read-only and answered by us: never a card, in any mode
-            allowed += ["mcp__%s__%s" % (selftools.SERVER, t["name"]) for t in selftools.TOOLS]
+            allowed += ["mcp__%s__%s" % (selftools.SERVER, n) for n in self.self_names]
         if allowed:
             argv += ["--allowedTools", ",".join(allowed)]
+        if not self.native:                        # DESIGN 9w 5d: Anthropic's server tool does nothing through the conversion
+            argv += ["--disallowedTools", "WebSearch"]
+        for d in self._plugin_dirs():              # DESIGN 9w: plugins that are on (skills, commands, agents, allowed hooks)
+            argv += ["--plugin-dir", d]
         if self.incognito:
             argv.append("--no-session-persistence")
         if self.fork:                              # (PROTOCOL.md 18) the engine copies the origin's branch up to 'at'
@@ -322,6 +360,7 @@ class Session:
         leaf = self._align() if resume else MISSING
         self._write_settings()
         self.connectors = self._usable(self.connectors)     # a token removed meanwhile: that connector is off
+        self.self_names = self._self_tool_names()
         self.conn_info = self.conn_reg.tool_info(self.connectors) if self.conn_reg is not None else {}
         self.gen += 1
         gen = self.gen
@@ -369,7 +408,7 @@ class Session:
             waiter = eng.control_start("initialize", **self._init_fields())
             if self._thinking_off():                       # DESIGN 9s "不思考" (PROTOCOL.md 25), also before any message
                 eng.control_start("set_max_thinking_tokens", max_thinking_tokens=0)
-            servers = self.conn_reg.mcp_servers(self.connectors) if self.conn_reg is not None and self.connectors else None
+            servers = self._mcp_set(self.connectors)
             mcpw = eng.control_start("mcp_set_servers", servers=servers) if servers else None    # G8, also before any message
         except EngineGone:
             waiter = mcpw = None
@@ -895,7 +934,43 @@ class Session:
 
     # ---- DESIGN 9u: memory, experience, the finish check, compaction notes, the history tools ------------------------
     def _self_tools(self):
-        return self.experience is not None and self.history is not None and self.profile.tools == "on"
+        return bool(self.self_names)
+
+    def _self_tool_names(self):
+        """The in-process tools this launch offers: the history ones (9u, with experience on) and web_search (9w, when a
+        search service is set up and the model's own WebSearch can not work)."""
+        if self.profile.tools != "on":
+            return []
+        names = list(selftools.HISTORY_TOOLS) if self.experience is not None and self.history is not None else []
+        try:
+            if self.websearch is not None and not self.native and self.websearch.ready():
+                names.append(selftools.SEARCH_TOOL["name"])
+        except Exception:                         # noqa: BLE001 - a broken settings file: no search, still an engine
+            pass
+        return names
+
+    def _plugin_dirs(self):
+        try:
+            return self.library.plugin_dirs() if self.library is not None else []
+        except Exception:                         # noqa: BLE001 - a broken library file must not stop the engine
+            return []
+
+    def _mcp_set(self, connectors):
+        """The MCP servers mcp_set_servers gets: the connectors that are on + the allowed servers of the plugins that are on
+        (--strict-mcp-config keeps the engine from starting those itself; h5_probe B / D). The set replaces every server
+        the engine has, the in-process one from --mcp-config too (h5_probe E), so that one is named in it as well (F)."""
+        out = {}
+        if self.conn_reg is not None and connectors:
+            out.update(self.conn_reg.mcp_servers(connectors))
+        if self.library is not None:
+            try:
+                for k, v in self.library.mcp_servers().items():
+                    out.setdefault(k, v)
+            except Exception:                     # noqa: BLE001
+                pass
+        if out and self._self_tools():
+            out[selftools.SERVER] = {"type": "sdk", "name": selftools.SERVER}
+        return out
 
     def _self_tools_file(self):
         d = self.cfg.gui_dir("launch")
@@ -913,13 +988,17 @@ class Session:
         reg = self.hooks.registration() if self.experience is not None else HookHub().registration()
         if reg:
             f["hooks"] = reg
+        parts = []
         if self.experience is not None and self.profile.tools == "on":
             try:
-                text = self.experience.system_text(self.profile.model)
+                parts.append(self.experience.system_text(self.profile.model))
             except Exception:                     # noqa: BLE001 - no experience is better than no engine
-                text = ""
-            if text:
-                f["appendSystemPrompt"] = text
+                pass
+        if self.profile.tools == "on":
+            parts.append(self._install_note())
+        text = "\n\n".join(p for p in parts if p)
+        if text:
+            f["appendSystemPrompt"] = text
         if self._self_tools():
             f["sdkMcpServers"] = [selftools.SERVER]
         return f
@@ -927,8 +1006,8 @@ class Session:
     def _mcp_message(self, ev, gen):
         rq = ev.get("request") or {}
         rid = ev.get("request_id")
-        if rq.get("server_name") == selftools.SERVER and self.history is not None:
-            resp = selftools.handle(rq.get("message") or {}, self.history, self.id)
+        if rq.get("server_name") == selftools.SERVER and self.self_names:
+            resp = selftools.handle(rq.get("message") or {}, self.history, self.id, names=self.self_names, search=self.websearch)
             body = {"subtype": "success", "request_id": rid, "response": {"mcp_response": resp}}
         else:
             body = {"subtype": "error", "request_id": rid, "error": "unknown server %s" % rq.get("server_name")}
@@ -1724,7 +1803,7 @@ class Session:
         errors = {}
         if eng is not None:
             try:
-                resp = eng.control("mcp_set_servers", servers=self.conn_reg.mcp_servers(want), timeout=60)
+                resp = eng.control("mcp_set_servers", servers=self._mcp_set(want), timeout=60)
             except (EngineGone, TimeoutError):
                 raise SessionError("engine_down", "引擎没有响应", 409)
             if resp.get("subtype") != "success":

@@ -9,6 +9,8 @@ Open http://127.0.0.1:<port>/?token=<token> and steer the fake model with direct
     [[say:hello]]   [[bash:dir]]   [[seq: tool:mcp__github__search_issues|{"query": "bug"} ;; say: found]]   [[seq: read:calc.py ;; edit:calc.py|a - b|a + b ;; bash:python -m unittest]]   [[slow:30]]
 Stop it with Ctrl+C / Ctrl+Break, or by creating the file  gui\\testkit\\run\\dev.stop  (it then closes the engines and the gateway)."""
 import argparse
+import io
+import zipfile
 import json
 import os
 import re
@@ -97,6 +99,56 @@ def dev_enhance(profile, system, user, purpose):
             "text": json.dumps({"prompt": text, "changes": "点明了文件和完成标准"}, ensure_ascii=False)}
 
 
+def dev_search_post(url, body, headers, timeout):
+    """DESIGN 9w preview: a stand-in search service (博查 / Tavily shape) - nothing leaves the computer."""
+    q = body.get("query") or ""
+    hits = [{"name": "Python 3.14 发布说明", "url": "https://docs.python.org/3.14/whatsnew/3.14.html", "summary": "关于 %s 的结果（离线替身）" % q,
+             "datePublished": "2026-10-07T00:00:00Z"},
+            {"name": "unittest 文档", "url": "https://docs.python.org/3/library/unittest.html", "summary": "unittest 的用法"}]
+    if "tavily" in url:
+        return {"results": [{"title": h["name"], "url": h["url"], "content": h["summary"]} for h in hits]}
+    return {"data": {"webPages": {"value": hits}}}
+
+
+def dev_search_get(url, headers, timeout):
+    return {"web": {"results": [{"title": "离线替身结果", "url": "https://example.com/", "description": "Brave / SearXNG 的替身"}]},
+            "results": [{"title": "离线替身结果", "url": "https://example.com/", "content": "SearXNG 的替身"}]}
+
+
+def dev_samples(base):
+    """DESIGN 9w preview: folders to install from in Settings -> 技能和插件, and a fake "GitHub" (a marketplace zip)."""
+    def put(rel, text):
+        path = os.path.join(base, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text if isinstance(text, str) else json.dumps(text, ensure_ascii=False, indent=1))
+    put("pdf-skill/SKILL.md", "---\nname: pdf-tools\ndescription: 处理 PDF：拆分、合并、提取文字。用户提到 PDF 时使用。\n"
+                              "allowed-tools: Read, Bash(python:*)\n---\n\n# PDF tools\n\n用 scripts/split.py 拆分。\n")
+    put("pdf-skill/scripts/split.py", "print('split')\n")
+    put("demo-plugin/.claude-plugin/plugin.json", {"name": "code-helper", "version": "1.0.0", "description": "格式化、代码审查命令和一个审查子代理"})
+    put("demo-plugin/commands/review.md", "---\ndescription: 审查改动\n---\n审查 $ARGUMENTS 的改动。\n")
+    put("demo-plugin/agents/reviewer.md", "---\nname: reviewer\ndescription: 代码审查\n---\n你是审查员。\n")
+    put("demo-plugin/skills/style-guide/SKILL.md", "---\nname: style-guide\ndescription: 项目代码风格\n---\n用 4 个空格缩进。\n")
+    put("demo-plugin/hooks/hooks.json", {"hooks": {"PostToolUse": [{"matcher": "Edit|Write", "hooks": [
+        {"type": "command", "command": "python ${CLAUDE_PLUGIN_ROOT}/scripts/fmt.py"}]}]}})
+    put("demo-plugin/scripts/fmt.py", "print('fmt')\n")
+    put("demo-plugin/.mcp.json", {"mcpServers": {"notes": {"command": "python", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/notes_mcp.py"]}}})
+    put("dsh-plugin/package.json", {"name": "@demo/dsh-git-helper", "version": "0.2.0", "description": "Git 提交说明助手",
+                                    "main": "dist/index.js", "dsh": {}, "dependencies": {"@deepseek-ai/cordis": "^0.1.5"}})
+    put("dsh-plugin/skills/commit-msg/SKILL.md", "---\nname: commit-msg\ndescription: 写提交说明\n---\n按约定式提交写。\n")
+    put("dsh-plugin/mcp.json", {"mcpServers": {"git": {"command": "node", "args": ["server.js"]}}})
+    put("dsh-plugin/dist/index.js", "export default {}\n")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("demo-market-abc/.claude-plugin/marketplace.json", json.dumps({"name": "demo-market", "plugins": [
+            {"name": "hello", "source": "./plugins/hello", "description": "打招呼的命令"},
+            {"name": "far-away", "source": {"source": "github", "repo": "someone/far-plugin"}, "description": "在另一个仓库"}]}))
+        z.writestr("demo-market-abc/plugins/hello/.claude-plugin/plugin.json", json.dumps({"name": "hello", "version": "0.1.0"}))
+        z.writestr("demo-market-abc/plugins/hello/commands/hi.md", "---\ndescription: say hi\n---\nSay hi to $ARGUMENTS.\n")
+    data = buf.getvalue()
+    return lambda url, timeout=60: data
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4021)
@@ -123,7 +175,8 @@ def main():
                  engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home, "GIT_CEILING_DIRECTORIES": RUN}, connector_urls={"github": mcp.url},
                  computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")],
                  judge_complete=dev_judge, experience_complete=dev_learn,
-                 enhance_complete=dev_enhance)
+                 enhance_complete=dev_enhance, search_post=dev_search_post, search_get=dev_search_get,
+                 library_fetch=dev_samples(os.path.join(stack.cfg_dir, "samples")))
     mem = os.path.join(cfg.config_home(), "projects", "E--demo", "memory")      # memory helper: something to look at
     os.makedirs(mem, exist_ok=True)
     for fn, name, typ, desc, body in (
@@ -162,6 +215,7 @@ def main():
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True).start()
     print("dev server: http://127.0.0.1:%d/?token=%s" % (app.port, a.token), flush=True)
     print("work dir  : %s" % stack.work, flush=True)
+    print("samples   : %s" % os.path.join(stack.cfg_dir, "samples"), flush=True)
     try:
         while not stop.is_set() and not os.path.exists(stop_file):
             time.sleep(0.4)

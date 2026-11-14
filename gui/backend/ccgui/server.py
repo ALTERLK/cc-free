@@ -26,6 +26,8 @@ from .history import CLEANUP_DEFAULT, UUID_RE, History, HistoryError, read_engin
 from .connectors import ConnectorError
 from .engines import EngineError, Engines, Job
 from .modelcfg import DEEPSEEK_PROFILE, GLM_PROFILE, QWEN_VL_PROFILE, ModelError
+from .skills import SkillError
+from .websearch import SearchError
 from .profiles import EFFORTS
 from .session import SessionError
 
@@ -52,6 +54,10 @@ ROUTES = [
     ("GET", r"^/api/prompt$", "h_prompt"),                                                     # prompt help (9v)
     ("POST", r"^/api/prompt/(enhance|settings)$", "h_prompt_set"),
     ("POST", r"^/api/autojudge/settings$", "h_judge_set"),
+    ("GET", r"^/api/library$", "h_library"),                                                   # skills, plugins (9w)
+    ("POST", r"^/api/library/(inspect|install|skill|skill_remove|plugin|plugin_remove)$", "h_library_set"),
+    ("GET", r"^/api/websearch$", "h_websearch"),                                               # web search (9w)
+    ("POST", r"^/api/websearch/(settings|key|test)$", "h_websearch_set"),
     ("GET", r"^/api/connectors$", "h_connectors"),
     ("POST", r"^/api/connectors/(token|options|test)$", "h_connectors_set"),
     ("POST", r"^/api/sessions$", "h_create"),
@@ -288,7 +294,7 @@ class Handler(BaseHTTPRequestHandler):
             if any(re.match(pat, path) for _, pat, _ in ROUTES):
                 return self._error(405, "method_not_allowed", "方法不对")
             self._error(404, "not_found", "没有这个接口")
-        except (SessionError, HistoryError, ModelError, ConnectorError, EngineError) as e:
+        except (SessionError, HistoryError, ModelError, ConnectorError, EngineError, SkillError, SearchError) as e:
             self._error(e.status, e.code, e.message)
         except GatewayError as e:
             self._error(503, e.code, e.message)
@@ -524,6 +530,45 @@ class Handler(BaseHTTPRequestHandler):
             cwd = self.app.cfg.work_dir
         incog = bool(s.incognito) if s is not None else bool(b.get("incognito"))
         self._json(200, enh.enhance(b.get("text"), cwd=cwd, sid=sid or None, session=s, incognito=incog))
+
+    # ---- DESIGN 9w: skills and plugins, web search ----------------------------------------------------------------
+    def h_library(self):
+        self._json(200, self.app.manager.library.view())
+
+    def h_library_set(self, what):
+        lib = self.app.manager.library
+        b = self._body()
+        if what == "inspect":
+            src = {"url": b["url"]} if b.get("url") else {"path": b.get("path")} if b.get("path") else {}
+            return self._json(200, lib.inspect(src))
+        if what == "install":
+            out = lib.install(b.get("stage"), pick=b.get("pick"), hooks=bool(b.get("hooks")), mcp=bool(b.get("mcp")),
+                              replace=bool(b.get("replace")))
+            return self._json(200, dict(out, library=lib.view()))
+        name = str(b.get("name") or "")
+        if what == "skill":
+            lib.set_skill(name, bool(b.get("enabled")))
+        elif what == "skill_remove":
+            lib.remove_skill(name)
+        elif what == "plugin":
+            lib.set_plugin(name, enabled=b.get("enabled") if isinstance(b.get("enabled"), bool) else None,
+                           hooks=b.get("hooks") if isinstance(b.get("hooks"), bool) else None,
+                           mcp=b.get("mcp") if isinstance(b.get("mcp"), bool) else None)
+        else:
+            lib.remove_plugin(name)
+        self._json(200, lib.view())
+
+    def h_websearch(self):
+        self._json(200, self.app.manager.websearch.status())
+
+    def h_websearch_set(self, what):
+        ws = self.app.manager.websearch
+        b = self._body()
+        if what == "settings":
+            return self._json(200, ws.set_settings(b))
+        if what == "key":
+            return self._json(200, ws.set_key(str(b.get("provider") or ""), b.get("key")))
+        self._json(200, ws.test())
 
     def h_connectors(self):
         self._json(200, {"connectors": self.app.manager.connectors.view()})

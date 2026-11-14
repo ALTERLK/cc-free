@@ -30,6 +30,8 @@ from .autojudge import AutoJudge
 from .experience import Experience
 from .enhance import Enhancer
 from .modelcfg import ModelConfig, ModelError
+from .skills import Library
+from .websearch import WebSearch
 from .profiles import EFFORTS, THINK_OFF, load_profiles
 from .rules import RuleError, RuleStore
 from .rules import key as rule_key
@@ -77,6 +79,9 @@ class SessionManager:
                                  default_profile=lambda: self.memory.settings()["profile_used"])
         self.experience = Experience(cfg, self.history, complete=getattr(cfg, "experience_complete", None),
                                      default_profile=lambda: self.memory.settings()["profile_used"])
+        # DESIGN 9w: skills and plugins (skills.py), the web search for models whose own WebSearch can not work
+        self.library = Library(cfg, fetch=getattr(cfg, "library_fetch", None))
+        self.websearch = WebSearch(cfg, post=getattr(cfg, "search_post", None), get=getattr(cfg, "search_get", None))
         self.created = collections.OrderedDict()     # create request id -> session id
         self._gw_checked = 0.0
         self.reload_profiles(force=True)
@@ -236,6 +241,12 @@ class SessionManager:
         s.judge = self.judge if self.cfg.auto_judge else None
         s.experience = self.experience if self.cfg.experience else None
         s.enhancer = self.enhancer if self.cfg.experience else None
+        s.library = self.library
+        s.websearch = self.websearch
+        try:
+            s.native = not prof.legacy and self.models.protocol_of(prof.upstream) == "anthropic"
+        except Exception:                             # noqa: BLE001 - an unreadable profiles.json: the converted path
+            s.native = False
         # G10: the auto-compact window chosen in the context panel - asked for now, else the one this conversation (or the
         # one it was forked from) had; never one larger than this model takes
         if not (isinstance(window, int) and not isinstance(window, bool)):

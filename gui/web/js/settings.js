@@ -841,6 +841,268 @@
           + CF.fmtNum(t.tokens_in || 0) + " + " + CF.fmtNum(t.tokens_out || 0) + " tokens"));
     }
 
+    /* ---- DESIGN 9w: skills and plugins. Two steps: 查看 shows what a thing carries (scripts, hooks, MCP servers), then 安装. ---- */
+    let lib = null, libProblem = "", libRep = null, libBusy = false, libPick = null;
+    const libSel = {};                                 // skill name -> checked (kind skills)
+    let libSrc = "";
+    const libAllow = { hooks: false, mcp: false };
+    async function loadLib() {
+      try { lib = await CF.api.get("/api/library"); libProblem = ""; }
+      catch (e) { libProblem = e.message || "读取失败"; }
+      render(true);
+    }
+    async function libPost(what, body, okText) {
+      try { const r = await CF.api.post("/api/library/" + what, body); lib = r.library || r; if (okText) CF.toast(okText); return r; }
+      catch (e) { CF.toast(e.message || "失败"); return null; }
+      finally { render(true); }
+    }
+    const isPath = (v) => /^[A-Za-z]:[\\/]|^\\\\/.test(v);
+    async function libInspect(v) {
+      v = String(v || "").trim();
+      if (!v) { CF.toast("先填一个 GitHub 地址或本地文件夹"); return; }
+      libBusy = true; libRep = null; libPick = null; libAllow.hooks = libAllow.mcp = false;
+      render(true);
+      try {
+        libRep = await CF.api.post("/api/library/inspect", isPath(v) ? { path: v } : { url: v });
+        (libRep.skills || []).forEach((s) => { libSel[s.name] = true; });
+      } catch (e) { CF.toast(e.message || "查看失败"); }
+      libBusy = false;
+      render(true);
+    }
+    async function libInstall() {
+      const r = libRep;
+      const body = { stage: r.stage, hooks: libAllow.hooks, mcp: libAllow.mcp };
+      if (r.kind === "skills") body.pick = (r.skills || []).map((s) => s.name).filter((n) => libSel[n]);
+      if (r.kind === "marketplace") body.pick = libPick;
+      if (r.kind === "skills" && !body.pick.length) { CF.toast("至少选一个技能"); return; }
+      libBusy = true; render(true);
+      let res = null;
+      try { res = await CF.api.post("/api/library/install", body); }
+      catch (e) {
+        if (e.code === "exists" && await CF.confirm({ title: "替换已经装好的同名项目？", text: (e.message || "") + "。旧的会挪到 cc-free 配置目录的 gui\\trash 里，不会直接删掉。", ok: "替换" })) {
+          try { res = await CF.api.post("/api/library/install", Object.assign(body, { replace: true })); }
+          catch (e2) { CF.toast(e2.message || "安装失败"); }
+        } else if (e.code !== "exists") CF.toast(e.message || "安装失败");
+      }
+      libBusy = false;
+      if (res) {
+        lib = res.library;
+        CF.toast("已安装：" + res.installed.map((i) => i.name).join("、") + " · 新开的对话生效");
+        if (r.kind !== "marketplace") libRep = null;
+      }
+      render(true);
+    }
+    const chips = (arr, cls) => (arr || []).map((t) => h("span", { class: "chip" + (cls ? " " + cls : ""), text: t }));
+    function skillEl(s, pickable) {
+      const head = [h("span", { class: "mdl-n", text: s.title || s.name })];
+      if (pickable) {
+        const cb = h("input", { type: "checkbox", "aria-label": "安装 " + s.name });
+        cb.checked = !!libSel[s.name];
+        cb.addEventListener("change", () => { libSel[s.name] = cb.checked; });
+        head.unshift(cb);
+      }
+      if (s.scripts && s.scripts.length) head.push(h("span", { class: "chip warn", text: s.scripts.length + " 个脚本" }));
+      const kids = [h("div", { class: "mdl-h" }, ...head)];
+      if (s.description) kids.push(h("div", { class: "set-d", text: s.description }));
+      if (s.tools && s.tools.length) kids.push(h("div", { class: "lib-line" }, h("span", { class: "set-d", text: "要用的工具：" }), ...chips(s.tools)));
+      if (s.scripts && s.scripts.length) kids.push(h("div", { class: "set-d", text: "带的脚本：" + s.scripts.slice(0, 12).join("、") + (s.scripts.length > 12 ? " …" : "") }));
+      if (s.binaries && s.binaries.length) kids.push(note("带了可执行文件：" + s.binaries.join("、") + "。模型用它们时照样要过权限这一关。", "warn"));
+      return h(pickable ? "label" : "div", { class: "mdl lib-skill" }, ...kids);
+    }
+    function hookList(hooks) {
+      return h("div", { class: "lib-hooks" }, hooks.map((k) => h("div", { class: "lib-hook" },
+        h("div", { class: "set-d", text: k.event + (k.matcher ? "（" + k.matcher + "）" : "") + (k.type !== "command" ? " · " + k.type : "") }),
+        h("pre", { class: "eg-pre lib-cmd", text: k.command || "(空)" }))));
+    }
+    function mcpList(mcp) {
+      return h("div", { class: "lib-hooks" }, mcp.map((m) => h("div", { class: "lib-hook" },
+        h("div", { class: "set-d", text: m.name + " · " + m.type + (m.env && m.env.length ? " · 环境变量 " + m.env.join("、") : "") }),
+        h("pre", { class: "eg-pre lib-cmd", text: m.command || m.url || "" }))));
+    }
+    function allowBox(key, label) {
+      const cb = h("input", { type: "checkbox" });
+      cb.checked = libAllow[key];
+      cb.addEventListener("change", () => { libAllow[key] = cb.checked; });
+      return h("label", { class: "tset lib-allow" }, cb, h("span", { text: label }));
+    }
+    function pluginParts(p, review) {
+      const out = [];
+      if (p.description) out.push(h("div", { class: "set-d", text: p.description }));
+      const bits = [];
+      if ((p.skills || []).length) bits.push("技能 " + p.skills.map((s) => s.name).join("、"));
+      if ((p.commands || []).length) bits.push("命令 " + p.commands.map((c) => "/" + p.name + ":" + c).join("、"));
+      if ((p.agents || []).length) bits.push("子代理 " + p.agents.join("、"));
+      if (bits.length) out.push(h("div", { class: "set-d", text: bits.join(" · ") }));
+      if (review) (p.skills || []).filter((s) => (s.scripts || []).length || (s.tools || []).length).forEach((s) => out.push(skillEl(s, false)));
+      if ((p.hooks || []).length) {
+        out.push(h("div", { class: "set-t rule-h", text: review ? "Hooks：会在这些时候自动运行命令，不再问你（" + p.hooks.length + " 条）"
+          : "Hooks（" + p.hooks.length + " 条）" }), hookList(p.hooks));
+        if (review) out.push(allowBox("hooks", "允许运行这些命令（不勾就不装 hooks，其它照常能用）"));
+      }
+      if ((p.mcp || []).length) {
+        out.push(h("div", { class: "set-t rule-h", text: review ? "MCP 服务器：会在这台电脑上启动这些程序（" + p.mcp.length + " 个）"
+          : "MCP 服务器（" + p.mcp.length + " 个）" }), mcpList(p.mcp));
+        if (review) out.push(allowBox("mcp", "允许启动这些 MCP 服务器（它们的工具用的时候照样要过权限）"));
+      }
+      (p.unsupported || []).forEach((u) => out.push(note("不支持：" + u.what + "——" + u.why, "warn")));
+      return out;
+    }
+    const KIND = { skill: "技能", skills: "一组技能", plugin: "Claude Code 插件", marketplace: "插件市场", dsh: "DeepSeek Harness 插件" };
+    function reviewEl() {
+      const r = libRep;
+      const kids = [h("div", { class: "prov-h" }, CF.iconEl("box"), h("span", { class: "prov-n", text: r.name }), h("span", { class: "chip", text: KIND[r.kind] || r.kind }),
+        r.version ? h("span", { class: "chip", text: "v" + r.version }) : null)];
+      kids.push(h("div", { class: "set-d wrap", text: "来源：" + r.source }));
+      if (r.kind === "skill" || r.kind === "skills") {
+        if (r.kind === "skills") kids.push(note("勾选要安装的技能："));
+        kids.push(h("div", { class: "mdl-list" }, (r.skills || []).map((s) => skillEl(s, r.kind === "skills"))));
+      } else if (r.kind === "marketplace") {
+        if (r.description) kids.push(h("div", { class: "set-d", text: r.description }));
+        kids.push(note("这个市场里有 " + (r.plugins || []).length + " 个插件，选一个："));
+        kids.push(h("div", { class: "mdl-list" }, (r.plugins || []).map((it) => {
+          const on = libPick === it.name;
+          const act = it.url ? btn("查看（在另一个仓库）", () => libInspect(it.url), "ghost")
+            : it.problem ? h("span", { class: "chip err", text: "装不了" })
+              : btn(on ? "已选" : "选这个", () => { libPick = on ? null : it.name; libAllow.hooks = libAllow.mcp = false; render(true); }, on ? "" : "ghost");
+          const k = [h("div", { class: "mdl-h" }, h("span", { class: "mdl-n", text: it.name }), h("span", { class: "sp" }), act)];
+          if (it.description) k.push(h("div", { class: "set-d", text: it.description }));
+          if (it.problem) k.push(note(it.problem, "warn"));
+          if (on && it.plugin) k.push(...pluginParts(it.plugin, true));
+          return h("div", { class: "mdl" + (on ? " on" : "") }, ...k);
+        })));
+      } else kids.push(...pluginParts(r, true));
+      const go = btn(libBusy ? "正在安装…" : "安装", libInstall);
+      go.disabled = libBusy || (r.kind === "marketplace" && !libPick);
+      kids.push(h("div", { class: "set-actions" }, go, btn("取消", () => { libRep = null; render(true); }, "ghost")));
+      return h("div", { class: "prov lib-review" }, ...kids);
+    }
+    function installedSkillEl(s) {
+      const kids = [h("div", { class: "mdl-h" }, h("span", { class: "mdl-n", text: s.name }),
+        s.scripts && s.scripts.length ? h("span", { class: "chip", text: s.scripts.length + " 个脚本" }) : null,
+        h("span", { class: "sp" }),
+        seg([["on", "开"], ["off", "关"]], s.enabled ? "on" : "off", (v) => libPost("skill", { name: s.name, enabled: v === "on" }, v === "on" ? "已打开 · 新开的对话生效" : "已关闭 · 新开的对话生效")),
+        btn("删除", async () => {
+          if (await CF.confirm({ title: "删除技能「" + s.name + "」？", text: "它会挪到 cc-free 配置目录的 gui\\trash 里。", ok: "删除", danger: true }))
+            libPost("skill_remove", { name: s.name }, "已删除");
+        }, "ghost danger-text"))];
+      if (s.description) kids.push(h("div", { class: "set-d", text: s.description }));
+      if (s.source) kids.push(h("div", { class: "set-d wrap", text: "来源：" + s.source }));
+      return h("div", { class: "mdl" }, ...kids);
+    }
+    function installedPluginEl(p) {
+      const kids = [h("div", { class: "mdl-h" }, h("span", { class: "mdl-n", text: p.name }),
+        h("span", { class: "chip", text: KIND[p.kind] || "插件" }), p.version ? h("span", { class: "chip", text: "v" + p.version }) : null,
+        h("span", { class: "sp" }),
+        seg([["on", "开"], ["off", "关"]], p.enabled ? "on" : "off", (v) => libPost("plugin", { name: p.name, enabled: v === "on" }, v === "on" ? "已打开 · 新开的对话生效" : "已关闭 · 新开的对话生效")),
+        btn("删除", async () => {
+          if (await CF.confirm({ title: "删除插件「" + p.name + "」？", text: "它会挪到 cc-free 配置目录的 gui\\trash 里。", ok: "删除", danger: true }))
+            libPost("plugin_remove", { name: p.name }, "已删除");
+        }, "ghost danger-text"))];
+      kids.push(...pluginParts(p, false));
+      if ((p.hooks || []).length) kids.push(row("Hooks", p.allow_hooks ? "允许：上面的命令会自动运行。" : "没允许：这个插件的 hooks 不装。",
+        seg([["on", "允许"], ["off", "不允许"]], p.allow_hooks ? "on" : "off", async (v) => {
+          if (v === "on" && !await CF.confirm({ title: "允许「" + p.name + "」的 hooks？", text: "这些命令会在对应的时候自动运行，不再问你：", detail: p.hooks.map((k) => k.event + ": " + k.command).join("\n"), ok: "允许" })) { render(true); return; }
+          libPost("plugin", { name: p.name, hooks: v === "on" }, null);
+        })));
+      if ((p.mcp || []).length) kids.push(row("MCP 服务器", p.allow_mcp ? "允许：新开的对话会启动它们。" : "没允许：不启动。",
+        seg([["on", "允许"], ["off", "不允许"]], p.allow_mcp ? "on" : "off", async (v) => {
+          if (v === "on" && !await CF.confirm({ title: "允许「" + p.name + "」的 MCP 服务器？", text: "新开的对话会在这台电脑上启动：", detail: p.mcp.map((m) => m.name + ": " + (m.command || m.url)).join("\n"), ok: "允许" })) { render(true); return; }
+          libPost("plugin", { name: p.name, mcp: v === "on" }, null);
+        })));
+      if (p.source) kids.push(h("div", { class: "set-d wrap", text: "来源：" + p.source }));
+      return h("div", { class: "mdl" }, ...kids);
+    }
+    function libSec() {
+      if (!lib) return sec("library", "技能和插件", libProblem ? note("读不到：" + libProblem, "warn") : note("正在读取…"),
+        libProblem ? btn("重试", () => { libProblem = ""; render(true); loadLib(); }) : null);
+      const inp = h("input", { type: "text", spellcheck: "false", "aria-label": "GitHub 地址或本地文件夹", placeholder: "https://github.com/owner/repo 或 E:\\some\\folder" });
+      inp.value = libSrc;
+      inp.addEventListener("input", () => { libSrc = inp.value; });
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); libInspect(inp.value); } });
+      const look = btn(libBusy && !libRep ? "正在查看…" : "查看", () => libInspect(inp.value));
+      look.disabled = libBusy;
+      const out = [
+        note("技能是一份说明书（SKILL.md，可以带脚本），模型需要时自己加载；插件可以带技能、/命令、子代理、hooks 和 MCP 服务器。"
+          + "Claude Code、DeepSeek Harness 和 agents 用的是同一种技能格式。先「查看」它带了什么，再决定装不装；hooks 和 MCP 服务器会在这台电脑上运行程序，要你单独允许。"),
+        h("div", { class: "key-row" }, inp, look),
+      ];
+      if (libRep) out.push(reviewEl());
+      const sk = lib.skills || [], pl = lib.plugins || [];
+      out.push(h("div", { class: "set-t rule-h", text: "技能" + (sk.length ? "（" + sk.length + "）" : "") }));
+      out.push(sk.length ? h("div", { class: "mdl-list" }, sk.map(installedSkillEl)) : note("还没有装技能。引擎自带的技能（code-review、debug、verify…）不在这里列出，一直可用。"));
+      out.push(h("div", { class: "set-t rule-h", text: "插件" + (pl.length ? "（" + pl.length + "）" : "") }));
+      out.push(pl.length ? h("div", { class: "mdl-list" }, pl.map(installedPluginEl)) : note("还没有装插件。"));
+      out.push(note("改动在新开的对话里生效。技能装在 cc-free 配置目录的 skills 里，插件在 gui\\plugins 里，都不碰你原来的 Claude Code。"
+        + "官方插件市场在 Google 云上，出网守门不让引擎连，所以只从 GitHub 或本地文件夹装；从 GitHub 装时由 cc-free 下载一次（最大 30 MB）。"));
+      return sec("library", "技能和插件", ...out);
+    }
+
+    /* ---- DESIGN 9w 5d: web search for models whose own WebSearch can not work through the gateway ---- */
+    let ws = null, wsProblem = "", wsTest = null;
+    async function loadWs() {
+      try { ws = await CF.api.get("/api/websearch"); wsProblem = ""; }
+      catch (e) { wsProblem = e.message || "读取失败"; }
+      render(true);
+    }
+    async function wsPost(what, body, okText) {
+      try { ws = await CF.api.post("/api/websearch/" + what, body); if (okText) CF.toast(okText); }
+      catch (e) { CF.toast(e.message || "失败"); }
+      render(true);
+    }
+    function wsSec() {
+      if (!ws) return sec("websearch", "网页搜索", wsProblem ? note("读不到：" + wsProblem, "warn") : note("正在读取…"),
+        wsProblem ? btn("重试", () => { wsProblem = ""; render(true); loadWs(); }) : null);
+      const s = ws.settings || {}, t = ws.today || {};
+      const pv = (ws.providers || []).find((p) => p.id === s.provider);
+      const out = [
+        note("引擎自带的 WebSearch 要靠 Anthropic 的服务器，经过网关转换就用不了。用「Anthropic 原生」接口的服务商（比如 DeepSeek 官方）时，引擎的 WebSearch 照常交给服务商去搜；"
+          + "其它模型可以在这里选一个搜索服务，cc-free 会给模型一个 web_search 工具，由 cc-free 自己去查，key 不经过模型和引擎。"),
+        row("搜索服务", "不选的话，这些模型就没有网页搜索（还可以用 WebFetch 打开你给的网址）。",
+          select([["", "不用"]].concat((ws.providers || []).map((p) => [p.id, p.name])), s.provider || "", (v) => wsPost("settings", { provider: v || null }, null), "搜索服务")),
+      ];
+      if (pv && pv.key) {
+        const did = "ws:" + pv.id;
+        const inp = h("input", { type: "password", autocomplete: "off", spellcheck: "false", "aria-label": pv.name + " key",
+          placeholder: pv.has_key ? "粘贴新的 key 会替换现在的" : "粘贴 " + pv.name + " 的 API key" });
+        inp.value = drafts[did] || "";
+        inp.addEventListener("input", () => { drafts[did] = inp.value; });
+        const saveIt = async () => {
+          const v = (inp.value || "").trim();
+          if (!v) { CF.toast("先把 key 粘贴进框里"); return; }
+          delete drafts[did]; inp.value = "";
+          await wsPost("key", { provider: pv.id, key: v }, "已保存 key（这里不会再显示它）· 新开的对话生效");
+        };
+        const save = btn("保存 key", saveIt);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveIt(); } });
+        out.push(row("API key", (pv.has_key ? "已填。" : "还没填。") + "只写不读，存在 cc-free 配置目录的 keys 文件夹里；模型读不到这个文件夹。",
+          h("div", { class: "key-row" }, inp, save, pv.has_key ? btn("删除 key", async () => {
+            if (await CF.confirm({ title: "删除 " + pv.name + " 的 key？", text: "删除后模型就没有网页搜索了，直到你重新填一个。", ok: "删除", danger: true }))
+              wsPost("key", { provider: pv.id, key: "" }, "已删除");
+          }, "ghost danger-text") : null)));
+        out.push(h("p", { class: "set-note" }, h("a", { href: pv.site, target: "_blank", rel: "noopener noreferrer", text: "去 " + pv.name + " 申请 key ↗" })));
+      }
+      if (pv && pv.id === "searxng") {
+        const inp = h("input", { type: "text", spellcheck: "false", "aria-label": "SearXNG 地址", placeholder: "http://127.0.0.1:8888" });
+        inp.value = s.searxng_url || "";
+        const save = btn("保存", () => wsPost("settings", { searxng_url: inp.value.trim() }, "已保存"));
+        out.push(row("SearXNG 地址", "要在它的设置里打开 JSON 格式（search.formats 加上 json）。", h("div", { class: "key-row" }, inp, save)));
+      }
+      if (pv) out.push(row("每次结果数", "", select([[3, "3 条"], [6, "6 条"], [10, "10 条"]].map(([v, l]) => [String(v), l]), String(s.count || 6),
+        (v) => wsPost("settings", { count: Number(v) }, null), "每次结果数")));
+      if (pv) {
+        const test = btn(wsTest && wsTest.busy ? "正在测试…" : "测试一次", async () => {
+          wsTest = { busy: true }; render(true);
+          try { wsTest = await CF.api.post("/api/websearch/test", {}); } catch (e) { wsTest = { ok: false, error: e.message }; }
+          render(true);
+        }, "ghost");
+        test.disabled = !ws.ready || !!(wsTest && wsTest.busy);
+        out.push(h("div", { class: "set-actions" }, test));
+        if (wsTest && !wsTest.busy) out.push(note(wsTest.ok ? "能用：搜到 " + wsTest.results + " 条" + (wsTest.first ? "，第一条「" + wsTest.first + "」" : "") : "没成功：" + wsTest.error, wsTest.ok ? "" : "warn"));
+        out.push(note((ws.ready ? "已就绪 · 新开的对话里模型会有 web_search 工具。" : "还没就绪。") + " 今天搜了 " + (t.calls || 0) + " 次" + (t.failed ? "（失败 " + t.failed + " 次）" : "") + "。测试也算一次，会用掉服务商的一点额度。"));
+      }
+      return sec("websearch", "网页搜索", ...out);
+    }
+
     let focusUntil = 0;                                // opened at a section: keep it in view while the sections above load
     function render(keepScroll) {
       const el = bodyEl();
@@ -1216,6 +1478,8 @@
       out.push(memSec());
       out.push(expSec());
       out.push(promptSec());
+      out.push(libSec());
+      out.push(wsSec());
 
       if (gw) {
         const go = btn("检查 / 启动网关", async () => {
@@ -1257,6 +1521,8 @@
     loadJudge();
     loadExp();
     loadPrompt();
+    loadLib();
+    loadWs();
     loadEngine();
     loadPrivacy();
     if (focusSection && /^[a-z]+$/.test(focusSection)) {

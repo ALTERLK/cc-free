@@ -588,3 +588,24 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - `thinking: {type: "disabled"}` 生效：没有 `reasoning_content`，思考 token 0，输入也少了 26 token（开思考时服务商在前面加了说明）。
 - 带工具的下一步**不回传思考不报 400**（4SAPI 不强制，和 DeepSeek 官方文档说的不同）。回传 `reasoning_content` 时：模型这一步没有再思考（0 个思考 token，不回传时 6 个），而且**命中了提示缓存**（256 个缓存 token；不回传时 0 个，因为前缀和上一次不一样了）。样本很小，但方向一致：回传更省、更连贯。
 - **4SAPI 也接受 Anthropic 格式的 `/messages`**（`Authorization: Bearer` 和 `x-api-key` 都行），但它是在自己那边转成 OpenAI 格式（`billing_usage.source: "oai_chat"`）：回答里只有文字块，**思考被丢掉了**（虽然计了 32–45 个思考 token），也没有签名。所以对 4SAPI 走"原生协议"没有好处；原生协议只对 DeepSeek 官方的 Anthropic 接口有意义。
+
+## 26. 技能、插件、--disallowedTools（h5 探针，2026-11-29）
+
+探针 `gui\g0\h5_probe.py`，真引擎 2.1.332 + 真网关 + 假模型，免费、离线、不下载任何东西；结果 `results\h5_probe.json`（A–F 各一栏，单跑几项时保留其它项上次的结果）。已加进 `enginecheck.PROBES`（局部级）。
+
+- **A 用户技能**：`<配置目录>\skills\<名字>\SKILL.md` 会出现在 init 的 `skills` 里，Skill 工具能加载（结果是 `Launching skill: probe-skill`），正文送到了模型。引擎还自带一批技能（deep-research、dataviz、update-config、verify、debug、code-review、simplify、batch、doctor、loop、claude-api、run…）和三个内置插件（cc-plugin-agents-md、cc-plugin-privacy、cc-plugin-plugin-authoring）。
+- **B `--plugin-dir <文件夹>`**（开着 `--strict-mcp-config`，cc-free 一直这样）：
+  - init 的 `plugins` 里有它（来源 `probeplug@inline`）；技能名 `probeplug:plug-skill`，命令 `/probeplug:plugcmd`，都能用。
+  - 插件的 command hook（UserPromptSubmit `type: command`）**直接运行了，没有任何询问**。
+  - 插件的 `.mcp.json` 服务器**不启动**（`mcp_servers: []`）。
+- **C `--disallowedTools WebSearch`**：WebSearch 从 init 的工具和发给模型的请求里都消失。
+- **D B 去掉 `--strict-mcp-config`**：插件的服务器启动了，名字 `plugin:probeplug:fake`（来源 `plugin`），工具 `mcp__plugin_probeplug_fake__echo` 能用。cc-free 不走这条路（会把项目里的 .mcp.json 也放进来）。
+- **E cc-free 的做法**：严格 MCP + `--mcp-config` 里的进程内服务器 `ccfree`（sdk）+ `--plugin-dir`（hooks 文件改名成 `hooks.json.cc-free-off`）+ `mcp_set_servers` 加插件的服务器。
+  - 改了名的 hooks 文件引擎不认，hook 没有运行；插件技能照常能用。
+  - **`mcp_set_servers` 把 `--mcp-config` 里的 sdk 服务器也删了**（回答 `removed: ["ccfree"]`），之后调用 `mcp__ccfree__web_search` 得到 `No such tool available`。这和 Q36（`--mcp-config` 的 http 服务器删不掉）不一样。阶段 3 起，开着连接器的对话也会这样丢掉历史工具。
+- **F E 再把 `{"ccfree": {"type": "sdk", "name": "ccfree"}}` 也放进 `mcp_set_servers` 的集合**：`removed: []`，`mcp_status` 里两个服务器都 `connected`，两个工具都能用。所以 `Session._mcp_set` 只要发集合，就带上 `ccfree`。假引擎 `mockclaude.py` 也改成和真引擎一样：集合里没有的都删掉。
+
+- **G 项目文件夹在 cc-free 仓库里面、自己没有 .git**（`h5_probe.py G`）：
+  - 默认：发给模型的请求里有 cc-free 仓库的 git 快照（"git status at the start of the conversation"、`Current branch:`、最近提交），还有引擎自带的提交和 PR 说明。2.1.332 里由 `includeGitInstructions` 设置（或环境变量 `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS`）控制；`GIT_CEILING_DIRECTORIES` 管不到它。
+  - `--settings` 里写 `{"includeGitInstructions": false}`：快照和提交说明都没了，环境里的 `Is a git repository: true` 还在。
+  - cc-free 的做法（DESIGN 9w）：项目在 cc-free 文件夹里、往上到 cc-free 根目录都没有自己的 `.git` 时，`Session._write_settings` 写这个设置，并在 `appendSystemPrompt` 里加一句：项目就是工作目录，上面的文件夹是程序本身，不是任务的一部分。项目有自己的仓库时一切照旧。`cc-free.ps1` 清掉所有 CLAUDE* 环境变量，所以走设置文件，不走环境变量。

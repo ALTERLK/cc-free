@@ -56,6 +56,9 @@ class Config:
     experience: bool = True                      # DESIGN 9u: memory delivery, experience, finish check, history tools
     experience_complete: Optional[object] = None # tests: a fake model for the experience learner
     enhance_complete: Optional[object] = None    # tests: a fake model for the prompt rewrite (DESIGN 9v)
+    library_fetch: Optional[object] = None       # tests: (url, timeout) -> zip bytes instead of downloading (DESIGN 9w)
+    search_post: Optional[object] = None         # tests: a fake search service (url, body, headers, timeout) -> dict
+    search_get: Optional[object] = None          # tests: same for GET services (url, headers, timeout) -> dict
 
     def __post_init__(self):
         r = self.root

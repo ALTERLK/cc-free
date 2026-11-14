@@ -998,3 +998,94 @@ esults\g10_deepseek.json`）
   - ✨ 改写和撤销；
   - "还是不行"带上了 `Files changed earlier…` 和 `The last steps…: Edit calc.py; Bash python -m unittest test_calc`（从转录里读到）；
   - 设置页 375px 浅色。
+
+## 9w. 技能、插件、DSH 导入、网页搜索（2026-11-29，阶段 5）
+
+用户要求：兼容 DeepSeek Harness（dsh）的插件，提高可玩性。dsh 插件本身是要在 dsh 运行时里跑的 TypeScript 包，跑不了；能通用的是技能（同一种 `SKILL.md`）、MCP 服务器和 Claude 格式的 hooks。所以做成"技能和插件"一套，dsh 插件按这三样导入。另外补上网页搜索：引擎自带的 WebSearch 经网关转换后用不了。引擎行为见 PROTOCOL 26（h5 探针）。
+
+**5a–5c 技能和插件（`ccgui\skills.py` `Library`，`/api/library*`，设置 → 技能和插件）**
+- 两步安装：
+  - 「查看」：`inspect({path} | {url})`。
+    - 本地文件夹：复制一份；不跟随链接和联接点，跳过 `.git` / `node_modules` 和像密钥的文件名，最多 5000 个文件、100 MB。
+    - GitHub 地址（`https://github.com/o/r[/tree/分支/子目录]` 或 `o/r`）：下载一次 `api.github.com/repos/o/r/zipball[/分支]`。最大 30 MB；解压时拒绝绝对路径和 `..`，跳过链接、`.git` 和像密钥的文件。
+    - 两种来源都放进 `<gui>\staging\<id>`，一小时后清掉。
+    - 返回一份报告：种类、技能（说明、要用的工具 `allowed-tools`、带的脚本、可执行文件）、命令、子代理、hooks（事件、匹配、完整命令）、MCP 服务器（命令或网址、环境变量名）、不支持的部分。
+  - 「安装」：`install(stage, pick, hooks, mcp, replace)`。重名时报 `exists`，界面问你要不要替换，旧的挪到 `<gui>\trash`。
+- 能认的种类：
+  - 技能（有 `SKILL.md` 的文件夹）、一组技能（勾选要哪些）；
+  - Claude Code 插件（`.claude-plugin\plugin.json`）；
+  - 插件市场（`.claude-plugin\marketplace.json`）：选一个插件。仓库里的目录直接装；在另一个 GitHub 仓库的，点「查看」单独看那个仓库；其它来源（npm 等）标成装不了。
+  - DSH 插件（`package.json` 有 `dsh` 字段或依赖 `@deepseek-ai/*`）：
+    - 技能从 `skills\`（或 `dsh.skills` 指的目录）来；
+    - MCP 从 `.mcp.json` / `mcp.json` / `dsh.mcpServers` 来；
+    - hooks 从 `hooks\hooks.json` / `hooks.json` 来；
+    - 生成一个插件文件夹（`plugin.json`、`.mcp.json`、`hooks\hooks.json`）；
+    - 有入口文件或依赖 cordis 的，列成"TypeScript 运行时插件，不支持"。
+- 放在哪、引擎怎么用：
+  - 技能：装到 `<配置目录>\skills\<名字>`，引擎自己会读。关掉 = 挪到 `<gui>\skills-off`。
+  - 插件：在 `<gui>\plugins\<名字>`。开着的每个都加一个 `--plugin-dir`，技能、命令、子代理就有了。
+  - 新开的对话生效。
+- hooks 和 MCP 要你单独允许：
+  - 引擎会不问就运行插件的 hooks。没允许时，`hooks\hooks.json` 改名成 `hooks.json.cc-free-off`，`plugin.json` 里的 `hooks` 挪到 `.claude-plugin\cc-free-off.json`，引擎就看不到；允许时再放回去。
+  - MCP 服务器：`--strict-mcp-config` 下引擎不会自己起插件的服务器。允许了，cc-free 把它们和连接器一起用 `mcp_set_servers` 加进去，名字 `plugin-<插件>-<服务器>`，`${CLAUDE_PLUGIN_ROOT}` 换成插件文件夹。它们的工具和别的 MCP 工具一样过权限。
+  - 设置页里允许 hooks / MCP 时，会再弹一次确认，列出要运行的命令。
+- 官方插件市场在 Google 云存储上，出网守门不让引擎连，所以不用；cc-free 也不读你原来 Claude Code 的插件和技能。
+
+**修了一个阶段 3 的问题**：`mcp_set_servers` 会把 cc-free 自己的进程内服务器 `ccfree` 一起删掉（PROTOCOL 26 E）。之前只要对话开着 GitHub 连接器，历史工具就没了。现在 `Session._mcp_set` 发的集合里总带上 `ccfree`。
+
+**5d 网页搜索（`ccgui\websearch.py`，`/api/websearch*`，设置 → 网页搜索）**
+- 档案的服务商用 Anthropic 原生接口（比如 DeepSeek 官方）时，引擎的 WebSearch 原样交给服务商，cc-free 不插手。
+- 其它档案启动时一律加 `--disallowedTools WebSearch`（反正用不了，省得模型白调）。在设置里选了搜索服务并填好 key 的，进程内服务器 `ccfree` 多一个 `web_search {query, count?}` 工具，不问权限（和历史工具一样在 `--allowedTools` 里）。
+- 服务：博查（`api.bochaai.com/v1/web-search`）、Tavily、Brave Search，以及你自己搭的 SearXNG（只要地址，`format=json`）。
+- key 只写不读，存在 `<配置目录>\keys\search-<服务>.key`。引擎被拒绝读 `*.key`；key 不进提示词、不回给浏览器；由后端自己去搜。
+- 结果：标题、网址、日期、摘要，抹掉像密钥的字符串；失败时告诉模型 HTTP 码（401 / 403 / 429 提示 key 或额度问题），不带 key。
+- 设置页：选服务、填 key、SearXNG 地址、每次结果数、「测试一次」（真的搜一次，会用掉一点额度）、今天搜了几次。
+
+**改动的文件**：
+- 新文件：`skills.py`、`websearch.py`；
+- `selftools.py`：按这次启动有哪些工具列出 tools；
+- `session.py`：`--plugin-dir`、`--disallowedTools`、`_mcp_set`、`self_names`；
+- `manager.py`：`library`、`websearch`、`native`；
+- `modelcfg.py`：`protocol_of`；
+- `config.py`、`server.py`、`enginecheck.py`（`USED_FLAGS` 加 `--disallowedTools`、`--plugin-dir`；PROBES 加 h5_probe）；
+- `web\js\settings.js`、`util.js`（box 图标）、`css\app.css`；
+- `tests\mockclaude.py`：`mcp_set_servers` 和真引擎一样删掉集合外的服务器；
+- `testkit\dev_server.py`：离线搜索替身、示例技能 / 插件 / DSH 插件、假"GitHub"市场 zip。
+
+**测试**
+- `tests\test_skills.py`（16 项）：
+  - frontmatter、GitHub 地址解析；
+  - 技能：查看、安装、开关、重名、替换、删除到回收站，密钥文件不复制；
+  - 一组技能按勾选装；
+  - 插件：hooks 和 MCP 没允许时引擎看不到，允许后恢复；manifest 里写的 hooks 也一样；
+  - 插件市场：本地、远程、越界和不支持的来源；
+  - DSH 导入；
+  - 假 GitHub zip：下载地址、子目录、跳过 `.git` 和密钥文件，拒绝 `..`、盘符、非 zip、缺子目录；
+  - 四种搜索服务的请求和解析，key 只写不读，失败信息不带 key；
+  - selftools 只列这次有的工具；
+  - 经假引擎：`--plugin-dir`、`--disallowedTools`，插件服务器加进去后 `web_search` 照样能用；原生协议的档案不加；
+  - 接口。
+- 真引擎（h5 探针 A–F，加上 dev_server 里的真引擎对话）：在设置页从本地文件夹装插件，从假 GitHub 市场装插件，装技能和 DSH 插件。一轮里 `web_search`（离线替身）、`pdf-tools`、`dsh-git-helper:commit-msg` 三个工具都成功；没允许的 hooks 文件确实被改名。设置页 375px 浅色不溢出。
+
+**实测：阶段 2–5 关掉 vs 打开（`g0\task_eval.py`，付费，2026-11-29，用户同意）**
+- 默认档案 deepseek，自动模式，6 个日常任务各跑一次。做对没有由脚本检查；`--offline` 先证明每个检查在原始项目上判"没做对"、套上参考答案后判"做对了"。结果在 `results\task_eval.json`。
+- 合计：输入 151 万 token，输出 2.5 万。
+
+| | 之前 | 之后 |
+|---|---|---|
+| 做对 | 6/6 | 6/6 |
+| 弹卡片 | 14 | **0** |
+| 请求次数 | 48 | 42 |
+| 输入 token | 81.9 万 | 68.8 万（另有判官和学习 7.6 千） |
+| 工具出错 | 2 | 2 |
+| 用时 | 308 秒 | 288 秒 |
+
+- 差得最多的是编码任务：之前 16 次请求、10 张卡，之后 6 次、0 张。
+  - 之前那组模型跑出项目，去翻上一层的 cc-free 仓库（`git status`、`find`，还读了 `task_eval.py` 本身），每一步都弹卡。
+  - 原因：项目在 `E:\cc-free` 底下，引擎启动时的 git 快照显示的是 cc-free 仓库（GIT_CEILING_DIRECTORIES 管不到它）。真实使用的默认工作目录 `E:\cc-free\work` 也在这个仓库里，所以这个问题在实际使用中同样存在。
+  - 已修（2026-11-29）：这种项目启动时设置 `includeGitInstructions: false`，模型看不到 cc-free 仓库的快照和提交说明，系统提示里多一句"项目就是工作目录，上面的文件夹是程序本身"（PROTOCOL 26 G；`e2e_offline` 8k、`test_g5_session` 验证）。修好后还没有重跑付费小考。
+- 两轮任务（第二轮只说"还是不行"）：之后那组多用了 5 次请求，因为它把"还是不行"当成真问题去查，顺手修了控制台中文乱码。不是失误。
+- 局限：
+  - 每个任务只跑了一次，模型有随机性；
+  - 这 6 个任务两组都能做对，所以只测出了打扰少了、请求少了，测不出聪明程度；
+  - 没有和真正的 Claude Code + Sonnet 对比。

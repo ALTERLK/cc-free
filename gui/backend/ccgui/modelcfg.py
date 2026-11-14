@@ -133,6 +133,11 @@ class ModelConfig:
             raise ModelError("bad_id", "服务商名字只能用小写字母、数字、- 和 _")
         return os.path.join(self.keys_dir, pid + ".key")
 
+    def protocol_of(self, pid):
+        """DESIGN 9w: "anthropic" when this provider takes Anthropic's format as it is (9s), else "openai"."""
+        p = (self.load().get("providers") or {}).get(str(pid or "").lower())
+        return "anthropic" if isinstance(p, dict) and p.get("protocol") == "anthropic" else "openai"
+
     def has_key(self, pid):
         try:
             return os.path.getsize(self.key_path(pid)) > 0

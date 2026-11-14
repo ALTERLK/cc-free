@@ -78,6 +78,35 @@ class SettingsFile(Base):
         self.assertFalse(os.path.exists(path))
         self.assertFalse(os.path.exists(os.path.join(self.work, ".claude")), "nothing is written into the project")
 
+    def doc(self, s):
+        a = s.engine.argv
+        with open(a[a.index("--settings") + 1], encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_project_inside_cc_frees_own_repository_does_not_get_its_git_status(self):
+        """The default work folder sits inside cc-free's git repository: the engine's git snapshot would show that repository
+        as the project's, and models went off exploring it (task_eval, 2026-11-29)."""
+        os.makedirs(os.path.join(self.env.root, ".git"), exist_ok=True)
+        os.makedirs(self.work, exist_ok=True)
+        s, c = self.new(cwd=self.work)
+        self.assertIs(self.doc(s).get("includeGitInstructions"), False)
+        note = s._init_fields().get("appendSystemPrompt", "")
+        self.assertIn("install of the app", note)
+        self.assertIn(self.work, note)
+
+    def test_a_project_with_its_own_repository_keeps_git(self):
+        os.makedirs(os.path.join(self.env.root, ".git"), exist_ok=True)
+        own = os.path.join(self.work, "own")
+        os.makedirs(os.path.join(own, ".git"), exist_ok=True)
+        s, c = self.new(cwd=own)
+        self.assertNotIn("includeGitInstructions", self.doc(s))
+        self.assertNotIn("install of the app", s._init_fields().get("appendSystemPrompt", ""))
+
+    def test_without_a_repository_above_nothing_changes(self):
+        os.makedirs(self.work, exist_ok=True)
+        s, c = self.new(cwd=self.work)
+        self.assertNotIn("includeGitInstructions", self.doc(s))
+
     def test_the_engine_refuses_reading_a_key_file_without_asking(self):
         s, c = self.new()
         target = os.path.join(self.env.root, "endpoint.env").replace("\\", "/")

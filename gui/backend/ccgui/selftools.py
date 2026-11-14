@@ -6,11 +6,15 @@ did we do this last time" itself:
   search_history {query, limit?}  -> the matching earlier conversations: id, title, date, folder, a snippet
   read_history   {id, max_chars?} -> the user's messages and the visible answers of one conversation (no tool output)
 Never the conversation asking (it has its own context). Key-shaped strings are blanked. policy.py allows mcp__ccfree__*.
+
+DESIGN 9w 5d adds a third when a search service is set up and the model's own WebSearch can not work (websearch.py):
+  web_search {query, count?}       -> titles, URLs, snippets
 """
 import json
 import time
 
 from .memory import blank_secrets, conversation_since
+from .websearch import TOOL as SEARCH_TOOL
 
 SERVER = "ccfree"
 TOOLS = [
@@ -33,6 +37,14 @@ TOOLS = [
          "required": ["id"]},
      "annotations": {"readOnlyHint": True}},
 ]
+
+
+HISTORY_TOOLS = [t["name"] for t in TOOLS]
+
+
+def tools_for(names):
+    """The tool definitions of these names (history ones and / or web_search), in a fixed order."""
+    return [t for t in TOOLS + [SEARCH_TOOL] if t["name"] in names]
 
 
 def _int(v, default, lo, hi):
@@ -81,8 +93,10 @@ def call(history, me, name, args):
     return "unknown tool %s" % name, True
 
 
-def handle(msg, history, me):
-    """One JSON-RPC message from the engine -> the JSON-RPC answer."""
+def handle(msg, history, me, names=None, search=None):
+    """One JSON-RPC message from the engine -> the JSON-RPC answer. names: the tools this conversation has (default: the
+    history ones); search: a websearch.WebSearch for web_search."""
+    names = list(names) if names is not None else HISTORY_TOOLS
     msg = msg if isinstance(msg, dict) else {}
     mid, meth = msg.get("id"), msg.get("method")
     if mid is None:                                  # a notification (notifications/initialized ...)
@@ -91,13 +105,18 @@ def handle(msg, history, me):
         res = {"protocolVersion": (msg.get("params") or {}).get("protocolVersion") or "2025-06-18",
                "capabilities": {"tools": {}}, "serverInfo": {"name": SERVER, "version": "1.0"}}
     elif meth == "tools/list":
-        res = {"tools": TOOLS}
+        res = {"tools": tools_for(names)}
     elif meth == "tools/call":
         p = msg.get("params") or {}
         try:
-            text, err = call(history, me, p.get("name"), p.get("arguments"))
+            if p.get("name") not in names:
+                text, err = "unknown tool %s" % p.get("name"), True
+            elif p.get("name") == SEARCH_TOOL["name"]:
+                text, err = search.tool_call(p.get("arguments")) if search is not None else ("web search is off", True)
+            else:
+                text, err = call(history, me, p.get("name"), p.get("arguments"))
         except Exception as e:                       # noqa: BLE001 - a broken index must not hang the engine
-            text, err = "history lookup failed (%s)" % type(e).__name__, True
+            text, err = "%s failed (%s)" % (p.get("name"), type(e).__name__), True
         res = {"content": [{"type": "text", "text": text}]}
         if err:
             res["isError"] = True
