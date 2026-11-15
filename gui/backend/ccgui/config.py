@@ -5,7 +5,8 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
-ROOT = r"E:\cc-free"
+# The cc-free root: four levels up from this file (gui/backend/ccgui/config.py). On the Windows machine this is E:\cc-free.
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # Launch line verified in G0 (PROTOCOL.md section 1). The permission mode is inserted per session.
 ENGINE_FLAGS = ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",

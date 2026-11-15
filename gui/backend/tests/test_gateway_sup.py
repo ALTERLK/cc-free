@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ccgui.config import Config  # noqa: E402
 from ccgui.gateway_sup import GatewaySupervisor, probe  # noqa: E402
 
-RUN = r"E:\cc-free\gui\testkit\run"
+RUN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "gui", "testkit", "run")
 
 FAKE = '''
 import sys

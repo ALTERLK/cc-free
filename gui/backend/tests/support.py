@@ -16,7 +16,8 @@ from ccgui.config import Config  # noqa: E402
 from ccgui.manager import SessionManager  # noqa: E402
 
 MOCK = os.path.join(HERE, "mockclaude.py")
-RUN = r"E:\cc-free\gui\testkit\run"          # inside E:\cc-free, where the launcher rules allow working directories
+REPO = os.path.dirname(os.path.dirname(BACKEND))
+RUN = os.path.join(REPO, "gui", "testkit", "run")   # inside the cc-free root, where the launcher rules allow working directories
 
 PROFILES = {"default": "normal", "profiles": {
     "normal": {"name": "普通模型", "upstream": "default", "model": "m1"},
