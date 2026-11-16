@@ -35,7 +35,11 @@ got = "1.0.0" if ver == "8.8.8" else ver          # a registry that hands back s
 mod = os.path.join(prefix, "node_modules")
 os.makedirs(os.path.join(mod, ".bin"), exist_ok=True)
 os.makedirs(os.path.join(mod, "@anthropic-ai", "claude-code", "bin"), exist_ok=True)
-open(os.path.join(mod, ".bin", "claude.cmd"), "w").write("@echo ENGINE=%s %%*\n" % got)
+if os.name == "nt":
+    open(os.path.join(mod, ".bin", "claude.cmd"), "w").write("@echo ENGINE=%s %%*\n" % got)
+else:
+    open(os.path.join(mod, ".bin", "claude"), "w").write('#!/bin/sh\necho "ENGINE=%s $*"\n' % got)
+    os.chmod(os.path.join(mod, ".bin", "claude"), 0o755)
 json.dump({"name": "@anthropic-ai/claude-code", "version": got}, open(os.path.join(mod, "@anthropic-ai", "claude-code", "package.json"), "w"))
 print("added 2 packages")
 '''
@@ -49,8 +53,14 @@ def fake_engine(folder, v):
     mod = os.path.join(folder, "node_modules")
     os.makedirs(os.path.join(mod, ".bin"), exist_ok=True)
     os.makedirs(os.path.join(mod, "@anthropic-ai", "claude-code", "bin"), exist_ok=True)
-    with open(os.path.join(mod, ".bin", "claude.cmd"), "w") as f:
-        f.write("@echo PROXY=%%HTTPS_PROXY%%\n@echo ENGINE=%s %%*\n" % v)
+    if os.name == "nt":
+        with open(os.path.join(mod, ".bin", "claude.cmd"), "w") as f:
+            f.write("@echo PROXY=%%HTTPS_PROXY%%\n@echo ENGINE=%s %%*\n" % v)
+    else:                                   # macOS / Linux: what cc-free.py execs
+        prog = os.path.join(mod, ".bin", "claude")
+        with open(prog, "w") as f:
+            f.write('#!/bin/sh\necho "PROXY=$HTTPS_PROXY"\necho "ENGINE=%s $*"\n' % v)
+        os.chmod(prog, 0o755)
     with open(os.path.join(mod, "@anthropic-ai", "claude-code", "package.json"), "w") as f:
         json.dump({"name": "@anthropic-ai/claude-code", "version": v}, f)
 
@@ -87,6 +97,12 @@ def make_npm(d):
     py = os.path.join(d, "fake_npm.py")
     with open(py, "w", encoding="utf-8") as f:
         f.write(FAKE_NPM)
+    if os.name != "nt":
+        cmd = os.path.join(d, "npm")
+        with open(cmd, "w") as f:
+            f.write('#!/bin/sh\nexec "%s" -I "%s" "$@"\n' % (sys.executable, py))
+        os.chmod(cmd, 0o755)
+        return cmd
     cmd = os.path.join(d, "npm.cmd")
     with open(cmd, "w") as f:
         f.write('@"%s" -I "%s" %%*\n' % (sys.executable, py))
@@ -276,12 +292,13 @@ class Check(unittest.TestCase):
 
 
 class Launcher(unittest.TestCase):
-    """cc-free.ps1 step 6, with a copy of the real script in a temp root and fake engines that only echo."""
+    """cc-free.ps1 (Windows) / cc-free.py (macOS) step 6, with a copy of the real script in a temp root and fake
+    engines that only echo."""
 
     @classmethod
     def setUpClass(cls):
         cls.root = tempfile.mkdtemp(prefix="eng-ps-", dir=RUN)
-        shutil.copy(os.path.join(ROOT, "cc-free.ps1"), cls.root)
+        shutil.copy(os.path.join(ROOT, "cc-free.ps1" if os.name == "nt" else "cc-free.py"), cls.root)
         cls.gw = FakeGateway("local-test")
         cls.write_env(cls.gw.port)
         os.makedirs(os.path.join(cls.root, "home"))
@@ -301,8 +318,11 @@ class Launcher(unittest.TestCase):
         env["CC_FREE_HOME"] = os.path.join(self.root, "home")
         if engine is not None:
             env["CC_FREE_ENGINE"] = engine
-        r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            os.path.join(self.root, "cc-free.ps1"), "--hello"], capture_output=True, text=True, env=env, timeout=60)
+        if os.name == "nt":
+            argv = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(self.root, "cc-free.ps1")]
+        else:
+            argv = [sys.executable, "-I", "-X", "utf8", os.path.join(self.root, "cc-free.py")]
+        r = subprocess.run(argv + ["--hello"], capture_output=True, text=True, env=env, timeout=60)
         return (r.stdout + r.stderr).strip()
 
     def test_which_engine_starts(self):
@@ -319,6 +339,7 @@ class Launcher(unittest.TestCase):
         e.activate("2.1.332")
         self.assertIn("ENGINE=2.1.332 --hello", self.launch())
         self.assertIn("the engine version is not valid", self.launch("..\\app"))
+        self.assertIn("the engine version is not valid", self.launch("../app"))
         self.assertIn("the engine is not installed", self.launch("3.0.0"))
 
     def test_egress_guard(self):

@@ -4,8 +4,11 @@ the egress guard's record: the guard sees every connection that goes through HTT
 
 Every `interval` seconds `netstat -ano -p TCP` (and TCPv6) is read; a connection whose remote end is not loopback and
 whose process' program file lies inside the engine's folder is recorded. Short connections between two samples can be
-missed: the guard's record is the precise part, this is the safety net. Windows only (ctypes), standard library only."""
-import ctypes
+missed: the guard's record is the precise part, this is the safety net. Standard library only.
+
+macOS / Linux: `lsof -nP -iTCP` gives the connections (turned into the same rows as netstat's, so one parser serves
+both), and a process counts as the engine's when its command line (`ps -o command=`) names a file inside the engine's
+folder (the engine may run as a native program or as node + a script)."""
 import os
 import re
 import subprocess
@@ -16,9 +19,20 @@ ROW = re.compile(r"^\s*TCP\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)\s*$", re.I)
 LOOPBACK = re.compile(r"^(127\.|\[::1\]|\[::\]|0\.0\.0\.0|\*)")
 
 
+WINDOWS = os.name == "nt"
+
+
 def image_path(pid):
-    """The program file of a process, or None (gone, or not ours to ask)."""
+    """The program file of a process (POSIX: its command line), or None (gone, or not ours to ask)."""
+    if not WINDOWS:
+        try:
+            r = subprocess.run(["ps", "-p", str(int(pid)), "-o", "command="], capture_output=True, text=True,
+                               errors="replace", timeout=10)
+            return (r.stdout or "").strip() or None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
     try:
+        import ctypes
         k = ctypes.windll.kernel32
         h = k.OpenProcess(0x1000, False, int(pid))              # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
@@ -49,12 +63,55 @@ def outside_rows(text):
     return out
 
 
+def lsof_rows(text):
+    """`lsof -nP -iTCP -FpnT` (one field per line: p<pid>, n<local>-><remote>, TST=<state>) -> netstat-style rows
+    ("TCP <local> <remote> <STATE> <pid>"), so outside_rows() reads both."""
+    rows, pid, name, state = [], None, None, None
+
+    def flush():
+        if pid is not None and name:
+            local, _, remote = name.partition("->")
+            st = state or ("LISTENING" if not remote else "UNKNOWN")
+            rows.append("  TCP    %s    %s    %s    %d" % (local, remote or "*:*", "LISTENING" if st == "LISTEN" else st, pid))
+
+    for line in (text or "").splitlines():
+        if not line:
+            continue
+        tag, val = line[0], line[1:]
+        if tag == "p":
+            flush()
+            name, state = None, None
+            try:
+                pid = int(val)
+            except ValueError:
+                pid = None
+        elif tag == "f":
+            flush()
+            name, state = None, None
+        elif tag == "n":
+            name = val
+        elif tag == "T" and val.startswith("ST="):
+            state = val[3:]
+    flush()
+    return "\n".join(rows)
+
+
+def _lsof():
+    try:
+        r = subprocess.run(["lsof", "-nP", "-iTCP", "-FpnT"], capture_output=True, text=True, timeout=20, errors="replace")
+        return lsof_rows(r.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def _netstat():
+    if not WINDOWS:
+        return _lsof()
     try:
         r = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=20,
-                           errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           errors="replace", creationflags=0x08000000)
         r6 = subprocess.run(["netstat", "-ano", "-p", "TCPv6"], capture_output=True, text=True, timeout=20,
-                            errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            errors="replace", creationflags=0x08000000)
         return (r.stdout or "") + "\n" + (r6.stdout or "")
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -77,7 +134,8 @@ class Watch:
     def _ours(self, pid):
         if pid not in self._pids:
             p = self.image(pid) or ""
-            self._pids[pid] = p if os.path.normcase(p).startswith(self.folder) else ""
+            ours = os.path.normcase(p).startswith(self.folder) if WINDOWS else self.folder in p
+            self._pids[pid] = p if ours else ""
         return self._pids[pid]
 
     def once(self):
@@ -88,7 +146,7 @@ class Watch:
             prog = self._ours(pid)
             if not prog:
                 continue
-            r = self.seen.setdefault(remote, {"first": now, "n": 0, "program": os.path.basename(prog)})
+            r = self.seen.setdefault(remote, {"first": now, "n": 0, "program": os.path.basename(prog.split(" ")[0]) if not WINDOWS else os.path.basename(prog)})
             r["last"], r["state"] = now, state
             r["n"] += 1
         self.samples += 1

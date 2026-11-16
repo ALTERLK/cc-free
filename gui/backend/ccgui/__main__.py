@@ -137,6 +137,8 @@ def main(argv=None):
     signal.signal(signal.SIGINT, shutdown)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, shutdown)
+    if os.name != "nt":
+        signal.signal(signal.SIGTERM, shutdown)          # macOS: how the launcher (procs.kill_tree) asks first
 
     if a.stop_file:
         def watch():

@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(GUI, "backend"))
 from ccgui import enginecheck as ec  # noqa: E402
 from ccgui.engines import CHANGELOG, Engines, valid  # noqa: E402
 from ccgui.netwatch import Watch  # noqa: E402
+from ccgui.procs import kill_tree, spawn_kw  # noqa: E402
 
 G0 = os.path.join(GUI, "g0")
 TESTS = os.path.join(GUI, "backend", "tests")
@@ -53,11 +54,11 @@ def run_step(cmd, cwd, env, log, timeout):
     t0 = time.time()
     with open(log, "w", encoding="utf-8") as f:
         p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                             **spawn_kw())
         try:
             code = p.wait(timeout)
         except subprocess.TimeoutExpired:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+            kill_tree(p.pid)
             code = None
     return code, round(time.time() - t0, 1)
 

@@ -23,10 +23,12 @@ from fake_upstream import FakeUpstream  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))     # the cc-free root (E:\cc-free on Windows)
 BAT = os.path.join(ROOT, "cc-free.bat")
-GATEWAY = ROOT + r"\gateway\gateway.py"
+GATEWAY = os.path.join(ROOT, "gateway", "gateway.py")
 RUN = os.path.join(HERE, "run")
 LOCAL_TOKEN = "mock-local-token"          # fake, local only
-CREATE_NO_WINDOW = 0x08000000
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "backend"))
+from ccgui.procs import CREATE_NO_WINDOW, WINDOWS, kill_tree, spawn_kw  # noqa: E402,F401  (re-exported for the probes)
+LAUNCHER = ["cmd.exe", "/c", BAT] if WINDOWS else [sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "cc-free.py")]
 
 BASE_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
              "--include-partial-messages", "--replay-user-messages", "--permission-mode", "manual",
@@ -39,10 +41,6 @@ def free_port():
     p = s.getsockname()[1]
     s.close()
     return p
-
-
-def kill_tree(pid):
-    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def user_msg(text):
@@ -65,9 +63,8 @@ class Engine:
         self.cv = threading.Condition()
         self.closed = False
         self._rid = 0
-        self.p = subprocess.Popen(["cmd.exe", "/c", BAT] + BASE_ARGS + list(args), stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=ROOT,
-                                  creationflags=CREATE_NO_WINDOW)
+        self.p = subprocess.Popen(LAUNCHER + BASE_ARGS + list(args), stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=ROOT, **spawn_kw())
         threading.Thread(target=self._pump_out, daemon=True).start()
         threading.Thread(target=self._pump_err, daemon=True).start()
 
@@ -239,8 +236,7 @@ class Stack:
                                     # G7: the same keys folder / admin file the GUI backend uses for CC_FREE_HOME=self.home
                                     "--keys-dir", os.path.join(self.home, "keys"),
                                     "--admin-file", os.path.join(self.home, "gui", "gateway-admin.json")] + list(gw_args),
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
-                                   creationflags=CREATE_NO_WINDOW)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, **spawn_kw())
         self.engines = []
         self._wait_gateway()
 

@@ -18,6 +18,13 @@ from ccgui.translate import result_images  # noqa: E402
 import computer_mcp as M  # noqa: E402
 from desktop import FakeDesktop, app_id, parse_combo  # noqa: E402
 
+try:                                    # screenshots need Pillow (Anaconda has it on the Windows machine; on macOS
+    import PIL  # noqa: F401            # computer control is off, so it is not installed there)
+    HAVE_PIL = True
+except ImportError:
+    HAVE_PIL = False
+NEED_PIL = unittest.skipUnless(HAVE_PIL, "Pillow is not installed (screenshots)")
+
 SPEC = {"screen": [2560, 1440], "windows": [
     {"app": "notepad", "title": "无标题 - 记事本", "rect": [200, 150, 1400, 900]},
     {"app": "cmd", "title": "C:\\Windows\\system32\\cmd.exe", "rect": [1500, 200, 2400, 1000]},
@@ -33,6 +40,7 @@ def text(r):
     return " ".join(c.get("text", "") for c in r["content"] if c.get("type") == "text")
 
 
+@NEED_PIL
 class Server(unittest.TestCase):
     def test_screenshot_is_scaled_and_coordinates_go_back_to_the_screen(self):
         c = comp()
@@ -259,6 +267,7 @@ class Policy(unittest.TestCase):
         self.assertIn("notepad（写字）", v.reason)
 
 
+@NEED_PIL
 class Thumbs(unittest.TestCase):
     def test_tool_result_pictures_become_small_jpegs(self):
         r = comp().call("screenshot", {})

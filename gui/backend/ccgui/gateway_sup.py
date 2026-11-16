@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .engine import CREATE_NO_WINDOW, kill_tree
+from .procs import kill_tree, spawn_kw
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))     # never through a system proxy
 
@@ -73,7 +73,7 @@ class GatewaySupervisor:
             try:
                 self.proc = subprocess.Popen([self.cfg.python, "-I", "-X", "utf8", self.cfg.gateway_script, "--port", str(self.port)]
                                              + args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                             stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+                                             stderr=subprocess.DEVNULL, **spawn_kw())
                 self.started_by_us = True
             except OSError as e:
                 self.last_error = "网关启动失败：%s" % type(e).__name__
