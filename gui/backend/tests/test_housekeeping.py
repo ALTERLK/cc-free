@@ -39,12 +39,23 @@ def age(path, seconds):
 
 
 def junction(link, target):
+    if os.name != "nt":                         # macOS / Linux: a symbolic link to a folder plays the junction
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError:
+            return False
+        return os.path.isdir(link)
     r = subprocess.run(["cmd", "/c", "mklink", "/J", link, target], capture_output=True)
     return r.returncode == 0 and os.path.isdir(link)
 
 
 def hold(path):
-    """Open a file the way Chromium holds its profile lockfile: for writing, shared for reading only."""
+    """Open a file the way Chromium holds its profile lockfile: for writing, shared for reading only. macOS / Linux:
+    the SingletonLock link next to it, naming a live process (this one)."""
+    if os.name != "nt":
+        lock = os.path.join(os.path.dirname(path), "SingletonLock")
+        os.symlink("testhost-%d" % os.getpid(), lock)
+        return lock
     k32 = ctypes.windll.kernel32
     k32.CreateFileW.restype = ctypes.c_void_p
     k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
@@ -55,6 +66,10 @@ def hold(path):
 
 
 def release(h):
+    if os.name != "nt":
+        os.remove(h)
+        os.symlink("testhost-999999999", h)     # left behind by a browser that is gone
+        return
     k32 = ctypes.windll.kernel32
     k32.CloseHandle.argtypes = [ctypes.c_void_p]
     k32.CloseHandle(h)
@@ -88,6 +103,7 @@ class RemoveTree(unittest.TestCase):
         self.assertTrue(os.path.isfile(keep), "the junction's target must survive")
         self.assertEqual(t.errors, 0)
 
+    @unittest.skipIf(os.name != "nt", "macOS / Linux let an open file be deleted: nothing is \"in use\"")
     def test_a_file_in_use_is_skipped_and_its_folder_kept(self):
         d = os.path.join(self.root, "busy")
         held = write(os.path.join(d, "held.log"))
@@ -173,6 +189,7 @@ class EngineTemp(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path("fswatch-probe-new")))
         self.assertTrue(os.path.exists(self.path("fedcba9876543210", SID_NEW)), "a recent session stays")
 
+    @unittest.skipIf(os.name != "nt", "macOS / Linux let an open file be deleted: nothing is \"in use\"")
     def test_a_running_engines_files_are_skipped(self):
         held = write(self.path("0123456789abcdef", SID_OLD, "tasks", "busy.output"))
         age(self.path("0123456789abcdef"), 31 * DAY)
@@ -198,7 +215,7 @@ class EngineTemp(unittest.TestCase):
         orig = hk.remove_tree
         hk.remove_tree = lambda *a, **k: calls.append(a) or orig(*a, **k)
         try:
-            for bad in (tempfile.gettempdir(), os.path.expanduser("~"), os.path.splitdrive(self.root)[0] + "\\", "", None):
+            for bad in (tempfile.gettempdir(), os.path.expanduser("~"), os.path.splitdrive(self.root)[0] + "\\" if os.name == "nt" else "/", "", None):
                 t = hk.tidy_engine_tmp(bad, probe_age=0, session_age=0, task_output_age=0)
                 self.assertEqual((t.removed, t.errors), (0, 0), repr(bad))
         finally:
@@ -298,6 +315,7 @@ class EdgeProfile(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.p("Default", "Login Data")))
         self.assertFalse(hk.browser_using(self.prof), "a lockfile left behind is no running browser")
 
+    @unittest.skipIf(os.name != "nt", "macOS / Linux let an open file be deleted: nothing is \"in use\"")
     def test_an_interrupted_reset_is_repeated(self):
         self.old_profile()
         fh = open(self.p("Default", "Login Data"), "a")                  # held open: cannot be removed now
@@ -361,7 +379,7 @@ class EdgeProfile(unittest.TestCase):
             for bad in (own_edge, os.path.join(local, "Microsoft", "Edge Beta", "User Data"),
                         os.path.join(local, "Google", "Chrome", "User Data", "Default"), os.path.join(home, ".claude"),
                         os.path.join(home, ".cc-free", "gui"), tempfile.gettempdir(), home,
-                        os.path.splitdrive(self.root)[0] + "\\", "", None):
+                        os.path.splitdrive(self.root)[0] + "\\" if os.name == "nt" else "/", "", None):
                 t = hk.tidy_edge_profile(bad)
                 self.assertTrue(t.action.startswith("skipped: "), (bad, t.action))
         finally:

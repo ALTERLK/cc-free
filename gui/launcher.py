@@ -20,9 +20,15 @@ The backend listens on the same port every time (gui\\state\\port.json): the bro
 drafts, window position - per address, so a new port at every start would lose them (and pile up one more address's data).
 
 There is no console: problems are shown in a message box. Logs: gui\\state\\launcher.log and gui\\state\\backend.log (neither
-ever contains the launch token or a key). Test switches: --state-dir, --profile-dir, --browser, --backend-arg, --no-dialogs."""
+ever contains the launch token or a key). Test switches: --state-dir, --profile-dir, --browser, --backend-arg, --no-dialogs.
+
+macOS (start-gui.command runs `python3 -I -X utf8 gui/launcher.py`): the same steps with Google Chrome (or Microsoft
+Edge, Chromium) in app mode and cc-free's own profile gui/browser-profile; without any of them the default browser opens
+the page. Chrome on macOS keeps running after its last window closes and holds no lockfile, so "every window closed"
+is seen through the pages themselves: each open cc-free page asks the backend every few seconds and says goodbye when
+it closes (server.Pages, written to gui/state/pages.json). When the last one has gone, the backend is stopped and so
+is the browser this launcher started (only that one: its own process group, its own profile)."""
 import argparse
-import ctypes
 import json
 import os
 import secrets
@@ -36,8 +42,16 @@ import urllib.request
 GUI = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(GUI)
 RUN_PY = os.path.join(GUI, "backend", "run.py")
-CREATE_NO_WINDOW = 0x08000000
-CREATE_NEW_PROCESS_GROUP = 0x00000200
+sys.path.insert(0, os.path.join(GUI, "backend"))
+from ccgui import procs  # noqa: E402  (standard library only, like this file)
+WINDOWS = procs.WINDOWS
+CREATE_NO_WINDOW = procs.CREATE_NO_WINDOW
+CREATE_NEW_PROCESS_GROUP = procs.CREATE_NEW_PROCESS_GROUP
+DEFAULT_PROFILE = "edge-profile" if WINDOWS else "browser-profile"
+MAC_BROWSERS = ("Google Chrome.app/Contents/MacOS/Google Chrome", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "Chromium.app/Contents/MacOS/Chromium")
+LINUX_BROWSERS = ("google-chrome", "google-chrome-stable", "microsoft-edge", "chromium", "chromium-browser")
+DEFAULT_BROWSER = "default"   # --browser default: no app window, the system's default browser opens the page
 EDGE_FLAGS = (
     "--no-first-run", "--no-default-browser-check", "--window-size=1280,860",
     # Measured 2026-11-21 on throw-away profiles with Edge 153 (DESIGN.md): without these, Edge signs a new profile in to
@@ -45,6 +59,10 @@ EDGE_FLAGS = (
     # it, runs those extensions on cc-free's page and downloads 300+ MB of components it never needs.
     "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-background-networking",
     "--disable-default-apps", "--disable-features=msImplicitSignin")
+# macOS: a new Chrome profile would otherwise ask the login keychain for "Chrome Safe Storage" - cc-free's window never
+# touches the user's keychain (its profile keeps no passwords anyway)
+POSIX_FLAGS = ("--use-mock-keychain",) if sys.platform == "darwin" else ("--password-store=basic",)
+PAGE_STALE = 180.0            # macOS: a page silent this long counts as closed (server.Pages does the same)
 PORT_RANGE = (20000, 32000)   # first choice of the backend's port: below Windows' dynamic ports (49152-65535)
 PORT_MISSES = 3               # a remembered port that was taken this many starts in a row is given up
 LOG_MAX = 1024 * 1024
@@ -64,6 +82,7 @@ class Paths:
         self.log = os.path.join(self.state, "launcher.log")
         self.backend_log = os.path.join(self.state, "backend.log")
         self.port_file = os.path.join(self.state, "port.json")
+        self.pages_file = os.path.join(self.state, "pages.json")      # macOS: open pages, kept by the backend
         self.browser_lock = os.path.join(self.profile, "lockfile")
 
 
@@ -95,45 +114,39 @@ def log(paths, msg):
 
 def message_box(text, error=True):
     try:
-        ctypes.windll.user32.MessageBoxW(None, text, "cc-free", 0x10 if error else 0x40)
+        if WINDOWS:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, "cc-free", 0x10 if error else 0x40)
+        elif sys.platform == "darwin":                    # the text goes in as an argument, never into the script
+            subprocess.run(["osascript", "-e", "on run argv", "-e",
+                            'display alert "cc-free" message (item 1 of argv) as %s' % ("critical" if error else "informational"),
+                            "-e", "end run", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+        else:
+            print("cc-free: " + text, file=sys.stderr, flush=True)
     except Exception:
         pass
 
 
 def pid_alive(pid):
-    """True while the process exists (Windows; a pid nobody uses any more reads as gone)."""
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    k32 = ctypes.windll.kernel32
-    h = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    try:
-        code = ctypes.c_ulong()
-        if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
-            return False
-        return code.value == 259                          # STILL_ACTIVE
-    finally:
-        k32.CloseHandle(h)
+    """True while the process exists (a pid nobody uses any more reads as gone)."""
+    return procs.pid_alive(pid)
 
 
 def kill_tree(pid):
-    try:
-        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=15, creationflags=CREATE_NO_WINDOW)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
+    procs.kill_tree(pid)
 
 
 def try_lock(path):
-    """Single-instance lock: an open, byte-locked file. None if another launcher holds it."""
-    import msvcrt
+    """Single-instance lock: an open, byte-locked file (Windows) / flock (macOS). None if another launcher holds it."""
     fh = open(path, "a+")
     try:
-        fh.seek(0)
-        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        if WINDOWS:
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         return fh
     except OSError:
         fh.close()
@@ -163,9 +176,21 @@ def backend_answers(port, timeout=2.0):
         return False
 
 
+def browser_pid(profile):
+    """macOS / Linux: the pid of the browser running on this profile (Chromium's SingletonLock -> "<host>-<pid>"), or None."""
+    try:
+        pid = int(os.readlink(os.path.join(profile, "SingletonLock")).rsplit("-", 1)[1])
+    except (OSError, IndexError, ValueError):
+        return None
+    return pid if pid_alive(pid) else None
+
+
 def profile_locked(profile):
     """True while a browser runs on this profile folder. Chromium-based browsers keep <profile>\\lockfile open for writing
-    without sharing it, so opening it for writing fails exactly while that browser runs (a leftover file opens fine)."""
+    without sharing it, so opening it for writing fails exactly while that browser runs (a leftover file opens fine).
+    macOS / Linux: the SingletonLock link names a live process."""
+    if not WINDOWS:
+        return browser_pid(profile) is not None
     p = os.path.join(profile, "lockfile")
     if not os.path.exists(p):
         return False
@@ -201,8 +226,27 @@ def find_edge():
     return None
 
 
+def find_browser():
+    """Windows: Edge. macOS: Google Chrome, then Microsoft Edge, then Chromium (in /Applications or ~/Applications).
+    Linux: the first of LINUX_BROWSERS on PATH. None: use the default browser."""
+    if WINDOWS:
+        return find_edge()
+    if sys.platform == "darwin":
+        for base in ("/Applications", os.path.join(os.path.expanduser("~"), "Applications")):
+            for rel in MAC_BROWSERS:
+                p = os.path.join(base, rel)
+                if os.path.isfile(p) and os.access(p, os.X_OK):
+                    return p
+        return None
+    import shutil
+    return next((shutil.which(n) for n in LINUX_BROWSERS if shutil.which(n)), None)
+
+
 def browser_argv(browser, profile, url):
-    return list(browser) + ["--user-data-dir=" + profile, "--app=" + url] + list(EDGE_FLAGS)
+    if list(browser) == [DEFAULT_BROWSER]:
+        return (["open"] if sys.platform == "darwin" else ["xdg-open"]) + [url]
+    return list(browser) + ["--user-data-dir=" + profile, "--app=" + url] + list(EDGE_FLAGS) + \
+        ([] if WINDOWS else list(POSIX_FLAGS))
 
 
 def prepare_profile(profile):
@@ -285,7 +329,7 @@ def remember_port(paths, wanted, got):
 
 def open_window(browser, paths, url):
     return subprocess.Popen(browser_argv(browser, paths.profile, url), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, cwd=ROOT, creationflags=CREATE_NO_WINDOW)
+                            stderr=subprocess.DEVNULL, cwd=ROOT, **procs.spawn_kw())
 
 
 def log_tail(path, n=8):
@@ -305,12 +349,15 @@ def start_backend(paths, python, backend_args, token, port=0):
     env = dict(os.environ)
     env["CCGUI_TOKEN"] = token
     argv = ([python, "-I", "-X", "utf8", RUN_PY, "--port", str(port)] + (["--port-fallback"] if port else [])
-            + ["--stop-file", paths.stop_file, "--state-file", paths.state_file] + list(backend_args))
+            + ["--stop-file", paths.stop_file, "--state-file", paths.state_file]
+            + ([] if WINDOWS else ["--pages-file", paths.pages_file]) + list(backend_args))
+    if not WINDOWS:
+        _remove(paths.pages_file)
     with open(paths.backend_log, "ab") as out:
         out.write(("\n==== %s backend start\n" % time.strftime("%Y-%m-%d %H:%M:%S")).encode("utf-8"))
         out.flush()
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, cwd=ROOT,
-                                creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+                                **procs.spawn_kw(new_group=True))
 
 
 def wait_listening(paths, proc, timeout=START_TIMEOUT):
@@ -340,8 +387,44 @@ def stop_backend(paths, pid, proc=None, timeout=STOP_TIMEOUT):
     return True
 
 
+def read_pages(paths):
+    """macOS: {live, ever} from the backend's pages file ({} while there is none yet)."""
+    d = _read_json(paths.pages_file)
+    return d if isinstance(d.get("live"), int) else {}
+
+
+def watch_pages(paths, backend_alive, grace=WINDOW_GRACE, poll=0.5):
+    """macOS / Linux: the pages say which windows are open (see the module notes)."""
+    t0 = time.time()
+    quiet = 0
+    while True:
+        if not backend_alive():
+            return "backend_exit"
+        d = read_pages(paths)
+        if d.get("ever"):
+            quiet = 0 if d["live"] > 0 else quiet + 1
+            if quiet >= 3:
+                return "closed"
+        elif time.time() - t0 > grace:
+            return "no_window"
+        time.sleep(poll)
+
+
+def stop_browser(paths, bproc=None):
+    """macOS / Linux: end the browser cc-free started on its own profile (Chrome there outlives its last window). Only
+    ever that one: the process we started, or the one holding OUR profile's SingletonLock."""
+    if WINDOWS:
+        return
+    pid = bproc.pid if bproc is not None and bproc.poll() is None else browser_pid(paths.profile)
+    if pid:
+        kill_tree(pid)
+        log(paths, "browser pid %d on cc-free's profile stopped" % pid)
+
+
 def watch(paths, backend_alive, bproc=None, grace=WINDOW_GRACE, poll=0.5):
     """Block until 'closed' (every cc-free window gone), 'backend_exit' (the backend ended first) or 'no_window'."""
+    if not WINDOWS:
+        return watch_pages(paths, backend_alive, grace, poll)
     t0 = time.time()
     seen, quiet = False, 0
     while True:
@@ -387,6 +470,7 @@ def primary(paths, browser, backend_args, notify, grace=WINDOW_GRACE):
             outcome = watch(paths, lambda: pid_alive(st["pid"]))
             if outcome == "closed":
                 stop_backend(paths, st["pid"])
+                stop_browser(paths)
                 tidy_profile(paths, "exit")
             log(paths, "done (%s)" % outcome)
             return 0
@@ -419,9 +503,13 @@ def primary(paths, browser, backend_args, notify, grace=WINDOW_GRACE):
     outcome = watch(paths, lambda: proc.poll() is None, bproc, grace)
     if outcome == "backend_exit":
         log(paths, "backend ended by itself (exit code %s)" % proc.poll())
+        if not WINDOWS:
+            time.sleep(1.5)                                   # "cc-free 已退出" is on the page; then the window goes
+            stop_browser(paths, bproc)
         tidy_profile(paths, "exit")                           # skipped by itself while the window is still open
         return 0
     stopped = stop_backend(paths, proc.pid, proc)
+    stop_browser(paths, bproc)
     log(paths, "%s; backend stopped %s" % ("all windows closed" if outcome == "closed" else "no window came up",
                                           "cleanly" if stopped else "by force"))
     tidy_profile(paths, "exit")
@@ -434,8 +522,9 @@ def primary(paths, browser, backend_args, notify, grace=WINDOW_GRACE):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="launcher")
     ap.add_argument("--state-dir", default=os.path.join(GUI, "state"))
-    ap.add_argument("--profile-dir", default=os.path.join(GUI, "edge-profile"))
-    ap.add_argument("--browser", action="append", help="browser command (repeat for its leading arguments); default: Edge")
+    ap.add_argument("--profile-dir", default=os.path.join(GUI, DEFAULT_PROFILE))
+    ap.add_argument("--browser", action="append", help="browser command (repeat for its leading arguments); default: Edge "
+                    "(Windows) / Chrome, Edge, Chromium (macOS); 'default' = the default browser")
     ap.add_argument("--backend-arg", action="append", default=[], help="extra argument for the backend (repeatable)")
     ap.add_argument("--no-dialogs", action="store_true", help="tests: report problems on stderr instead of a message box")
     ap.add_argument("--window-grace", type=float, default=WINDOW_GRACE, help=argparse.SUPPRESS)      # tests
@@ -449,11 +538,13 @@ def main(argv=None):
         return 1
     browser = a.browser
     if not browser:
-        edge = find_edge()
-        if not edge:
+        found = find_browser()
+        if not found and WINDOWS:
             notify("找不到 Microsoft Edge。cc-free 用 Edge 的应用窗口来显示界面（用它自己的配置目录，不碰你的 Edge 数据）。")
             return 1
-        browser = [edge]
+        if not found:
+            log(paths, "no Chrome / Edge / Chromium: the default browser opens the page (no app window)")
+        browser = [found] if found else [DEFAULT_BROWSER]
     lock = try_lock(paths.lock)
     if lock is None:
         return secondary(paths, browser, notify)

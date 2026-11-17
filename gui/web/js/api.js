@@ -12,8 +12,22 @@
     }
   }
 
+  /* This page's own id: sent with every request, so the backend knows which cc-free windows are open (on macOS the
+   * launcher ends cc-free when the last one has gone - Chrome there keeps running without windows). Never a secret. */
+  const PAGE = (() => {
+    const b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  })();
+  window.addEventListener("pagehide", () => {
+    try {
+      fetch("/api/bye", { method: "POST", credentials: "same-origin", keepalive: true,
+        headers: { "X-CCGUI": "1", "X-CCGUI-Page": PAGE, "Content-Type": "application/json" }, body: "{}" });
+    } catch (e) { /* the page is going anyway */ }
+  });
+
   async function call(method, path, body) {
-    const opt = { method, credentials: "same-origin", headers: {} };
+    const opt = { method, credentials: "same-origin", headers: { "X-CCGUI-Page": PAGE } };
     if (method !== "GET") {
       opt.headers["X-CCGUI"] = "1";
       opt.headers["Content-Type"] = "application/json";

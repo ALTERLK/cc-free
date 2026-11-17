@@ -44,7 +44,7 @@ MAX_TREE = 100 * 1024 * 1024              # extracted / copied
 MAX_FILES = 5000
 STAGE_TTL = 3600
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".hg", ".svn"}
-SCRIPT_EXT = {".py", ".sh", ".bash", ".ps1", ".psm1", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".php",
+SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".command", ".ps1", ".psm1", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".php",
               ".exe", ".dll", ".so", ".dylib", ".jar", ".vbs"}
 BINARY_EXT = {".exe", ".dll", ".so", ".dylib", ".jar"}
 HOOKS_OFF = "hooks.json.cc-free-off"

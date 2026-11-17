@@ -296,12 +296,32 @@ def _protected_roots():
     local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
     roots = [os.path.join(local, *p) for p in (("Microsoft", "Edge"), ("Microsoft", "Edge Beta"), ("Microsoft", "Edge Dev"),
                                                  ("Microsoft", "Edge SxS"), ("Google", "Chrome"), ("Chromium",))]
+    support = os.path.join(home, "Library", "Application Support")          # macOS
+    roots += [os.path.join(support, *p) for p in (("Google", "Chrome"), ("Google", "Chrome Beta"), ("Google", "Chrome Canary"),
+                                                  ("Microsoft Edge",), ("Microsoft Edge Beta",), ("Microsoft Edge Dev",),
+                                                  ("Chromium",), ("BraveSoftware",), ("Arc",), ("Firefox",))]
+    roots += [os.path.join(home, ".config", p) for p in ("google-chrome", "chromium", "microsoft-edge")]   # Linux
     return roots + [os.path.join(home, ".claude"), os.path.join(home, ".cc-free")]
 
 
 def browser_using(profile):
     """True while a Chromium-based browser runs on this profile: it holds <profile>\\lockfile open for writing without
-    sharing it (a file left behind by a crashed browser opens fine). Anything unexpected counts as 'in use'."""
+    sharing it (a file left behind by a crashed browser opens fine). Anything unexpected counts as 'in use'.
+    macOS / Linux: Chromium leaves a link <profile>/SingletonLock -> "<host>-<pid>"; in use while that process lives."""
+    if os.name != "nt":
+        lock = os.path.join(profile, "SingletonLock")
+        try:
+            target = os.readlink(lock)
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return os.path.lexists(lock)
+        try:
+            pid = int(target.rsplit("-", 1)[1])
+        except (IndexError, ValueError):
+            return True
+        from .procs import pid_alive
+        return pid_alive(pid)
     try:
         fd = os.open(os.path.join(profile, "lockfile"), os.O_RDWR)
     except FileNotFoundError:

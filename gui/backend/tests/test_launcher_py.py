@@ -225,6 +225,34 @@ class Environment(unittest.TestCase):
         self.assertEqual(out["ANTHROPIC_AUTH_TOKEN"], "t")
 
 
+class Pages(unittest.TestCase):
+    """server.Pages: the open cc-free pages, which the macOS launcher uses to see that every window has closed."""
+
+    def test_touch_bye_and_stale(self):
+        from ccgui.server import Pages as P
+        now = [1000.0]
+        pg = P(stale=60, clock=lambda: now[0])
+        self.assertEqual(pg.status()["live"], 0)
+        self.assertFalse(pg.status()["ever"])
+        for bad in (None, "", "short", "x" * 65, "bad id!", 12):
+            pg.touch(bad)
+        self.assertEqual(pg.live(), 0, "only well-formed ids count")
+        pg.touch("pageaaaaaaaa")
+        pg.touch("pagebbbbbbbb")
+        self.assertEqual(pg.live(), 2)
+        pg.bye("pageaaaaaaaa")
+        self.assertEqual(pg.live(), 1)
+        now[0] += 61                                    # silent for longer than `stale`: gone
+        self.assertEqual(pg.status(), {"live": 0, "ever": True, "t": now[0]})
+
+    def test_many_ids_are_capped(self):
+        from ccgui.server import Pages as P
+        pg = P()
+        for i in range(500):
+            pg.touch("page%08d" % i)
+        self.assertEqual(pg.live(), 200)
+
+
 @unittest.skipIf(os.name == "nt", "cc-free.ps1 is the launcher on Windows")
 class Process(unittest.TestCase):
     def test_refusal_exit_code_and_no_secret(self):

@@ -84,6 +84,7 @@ ROUTES = [
     ("GET", r"^/api/settings$", "h_settings"),
     ("POST", r"^/api/settings$", "h_settings_set"),
     ("POST", r"^/api/shutdown$", "h_shutdown"),
+    ("POST", r"^/api/bye$", "h_bye"),                                                          # a page is going away
     ("GET", r"^/api/engine$", "h_engine"),                                                    # one-click engine upgrades
     ("GET", r"^/api/engine/(latest|report|brief)$", "h_engine_info"),
     ("POST", r"^/api/engine/(upgrade|check|recheck|switch|rollback|cancel|skip|unskip|prefs|look)$", "h_engine_set"),
@@ -112,6 +113,45 @@ def safe_static_path(web_dir, urlpath):
     return full if os.path.isfile(full) else None
 
 
+PAGE_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+PAGE_HEADER = "X-CCGUI-Page"
+
+
+class Pages:
+    """Which cc-free pages are open (macOS: how the launcher sees that every window is closed - Chrome there keeps
+    running without windows, so its profile lock says nothing). Every page sends its own random id with each request
+    (X-CCGUI-Page; it polls /api/state every few seconds) and says goodbye when it goes (POST /api/bye). A page that
+    neither asks nor says goodbye for `stale` seconds counts as gone (a browser that crashed; a hidden page is
+    throttled to a request a minute at most)."""
+
+    def __init__(self, stale=180.0, clock=time.time):
+        self.stale, self.clock = stale, clock
+        self.lock = threading.Lock()
+        self.seen = {}                  # page id -> last request (epoch s)
+        self.ever = False
+
+    def touch(self, pid):
+        if isinstance(pid, str) and PAGE_ID.match(pid):
+            with self.lock:
+                if len(self.seen) < 200 or pid in self.seen:
+                    self.seen[pid] = self.clock()
+                    self.ever = True
+
+    def bye(self, pid):
+        with self.lock:
+            self.seen.pop(pid, None)
+
+    def live(self):
+        now = self.clock()
+        with self.lock:
+            for k in [k for k, t in self.seen.items() if now - t > self.stale]:
+                del self.seen[k]
+            return len(self.seen)
+
+    def status(self):
+        return {"live": self.live(), "ever": self.ever, "t": self.clock()}
+
+
 class App:
     """Everything the handlers share."""
 
@@ -123,6 +163,7 @@ class App:
         self.cookie = secrets.token_urlsafe(32)                    # what the browser then sends; never in a URL
         self.port = None
         self.shutdown_hook = None                                  # set by __main__: POST /api/shutdown ("退出 cc-free")
+        self.pages = Pages()                                       # open pages (the macOS launcher's window count)
         self.gwclient = GatewayClient(cfg)                         # G7: the gateway's management interface
         self.engines = Engines(cfg.root)                           # engine versions side by side (DESIGN 9p)
         self.engine_job = Job(self.engines)
@@ -287,6 +328,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(method)
             if not self._cookie_ok():
                 return self._error(401, "unauthorized", "请从启动器打开本页（缺少有效的会话 cookie）")
+            self.app.pages.touch(self.headers.get(PAGE_HEADER))
             for m, pat, name in ROUTES:
                 mt = re.match(pat, path)
                 if m == method.replace("HEAD", "GET") and mt:
@@ -920,6 +962,12 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _switch(e, v, b):
         return e.switch(v, degrade=bool(b.get("degrade")), force=bool(b.get("force")))
+
+    def h_bye(self):
+        """A page is going away (pagehide): it no longer counts as an open window."""
+        self._drain_body()
+        self.app.pages.bye(self.headers.get(PAGE_HEADER))
+        self._json(200, {"ok": True})
 
     def h_shutdown(self):
         """"退出 cc-free": answer first, then stop the server; __main__ then closes every engine (and our gateway)."""

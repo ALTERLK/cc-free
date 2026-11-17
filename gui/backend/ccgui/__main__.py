@@ -105,6 +105,7 @@ def main(argv=None):
     ap.add_argument("--root", default=None, help="cc-free root (default E:\\cc-free)")
     ap.add_argument("--stop-file", default=None, help="shut down cleanly as soon as this file exists (the launcher: all windows closed)")
     ap.add_argument("--state-file", default=None, help="write {pid, port} here once listening; removed again on exit")
+    ap.add_argument("--pages-file", default=None, help="keep {live, ever, t} (open cc-free pages) here (the macOS launcher)")
     a = ap.parse_args(argv)
     try:
         token = take_token()
@@ -155,6 +156,12 @@ def main(argv=None):
         print("profiles: " + p, file=sys.stderr, flush=True)
     if a.state_file:
         write_state(a.state_file, {"pid": os.getpid(), "port": app.port, "version": __version__, "started": time.time()})
+    if a.pages_file:
+        def pages():
+            while not stop.is_set():
+                write_state(a.pages_file, dict(app.pages.status(), pid=os.getpid()))
+                stop.wait(1.0)
+        threading.Thread(target=pages, name="pages-file", daemon=True).start()
     try:
         httpd.serve_forever(poll_interval=0.3)
     finally:
@@ -164,6 +171,8 @@ def main(argv=None):
         tidy("exit", cfg, probe_age=0)          # our engines are gone: their start-up probe folders can go at any age
         if a.state_file:
             remove_state(a.state_file)
+        if a.pages_file:
+            remove_state(a.pages_file)
         if a.stop_file:
             _remove(a.stop_file)
     return 0

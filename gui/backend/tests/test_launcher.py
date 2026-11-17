@@ -1,6 +1,5 @@
 """The desktop launcher (gui\\launcher.py): a real backend child process (scratch root, no gateway, scratch config dir) and a
 stand-in browser (fake_browser.py). No window, no message box, nothing outside gui\\testkit\\run."""
-import ctypes
 import http.client
 import http.server
 import json
@@ -13,7 +12,6 @@ import tempfile
 import threading
 import time
 import unittest
-from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -26,7 +24,7 @@ import launcher  # noqa: E402
 LAUNCHER = os.path.join(GUI, "launcher.py")
 RUN_PY = os.path.join(GUI, "backend", "run.py")
 FAKE = os.path.join(HERE, "fake_browser.py")
-NO_WINDOW = 0x08000000
+SPAWN = launcher.procs.spawn_kw()           # no console window on Windows, a process group of its own elsewhere
 PROFILES = '{"default": "normal", "profiles": {"normal": {"name": "N", "upstream": "default", "model": "m"}}}'
 
 
@@ -45,7 +43,17 @@ def read(path):
 
 
 def hold(path):
-    """Open a file the way Chromium holds its profile lockfile: for writing, shared for reading only."""
+    """Open a file the way Chromium holds its profile lockfile: for writing, shared for reading only. macOS / Linux:
+    Chromium's SingletonLock link next to it, naming a live process (this one)."""
+    if os.name != "nt":
+        lock = os.path.join(os.path.dirname(path), "SingletonLock")
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        if not os.path.exists(path):
+            write(path, "")
+        os.symlink("testhost-%d" % os.getpid(), lock)
+        return lock
+    import ctypes
+    from ctypes import wintypes
     k32 = ctypes.windll.kernel32
     k32.CreateFileW.restype = ctypes.c_void_p
     k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
@@ -56,6 +64,11 @@ def hold(path):
 
 
 def release(h):
+    if os.name != "nt":
+        os.remove(h)
+        os.symlink("testhost-999999999", h)     # left behind by a browser that is gone
+        return
+    import ctypes
     k32 = ctypes.windll.kernel32
     k32.CloseHandle.argtypes = [ctypes.c_void_p]
     k32.CloseHandle(h)
@@ -91,7 +104,7 @@ class Units(unittest.TestCase):
 
     def test_pid_alive(self):
         self.assertTrue(launcher.pid_alive(os.getpid()))
-        p = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=NO_WINDOW)
+        p = subprocess.Popen([sys.executable, "-c", "pass"], **SPAWN)
         p.wait(20)
         self.assertFalse(launcher.pid_alive(p.pid))
         self.assertFalse(launcher.pid_alive("x"))
@@ -115,6 +128,12 @@ class Units(unittest.TestCase):
         for flag in ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
                      "--disable-component-update", "--disable-background-networking", "--disable-features=msImplicitSignin"):
             self.assertIn(flag, a)
+        if os.name != "nt":
+            self.assertTrue(set(launcher.POSIX_FLAGS) <= set(a))
+            if sys.platform == "darwin":
+                self.assertIn("--use-mock-keychain", a, "never the user's login keychain")
+            self.assertEqual(launcher.browser_argv([launcher.DEFAULT_BROWSER], "/p", "http://127.0.0.1:5/"),
+                             ["open" if sys.platform == "darwin" else "xdg-open", "http://127.0.0.1:5/"])
 
     def test_the_backend_port_is_remembered(self):
         paths = launcher.Paths(self.dir, os.path.join(self.dir, "prof"))
@@ -161,10 +180,33 @@ class Units(unittest.TestCase):
         launcher.prepare_profile(prof)
         self.assertEqual(json.loads(read(ls)), {"kept": 1}, "an existing profile is left alone")
 
+    @unittest.skipUnless(os.name == "nt", "Edge is the Windows window")
     def test_find_edge(self):
         e = launcher.find_edge()
         if e is not None:
             self.assertTrue(e.lower().endswith("msedge.exe") and os.path.isfile(e), e)
+
+    def test_find_browser(self):
+        b = launcher.find_browser()
+        if b is not None:
+            self.assertTrue(os.path.isfile(b), b)
+            if sys.platform == "darwin":
+                self.assertTrue(any(b.endswith(x) for x in launcher.MAC_BROWSERS), b)
+
+    @unittest.skipIf(os.name == "nt", "the pages file is how macOS sees the windows")
+    def test_watch_pages(self):
+        paths = launcher.Paths(self.dir, os.path.join(self.dir, "prof"))
+        self.assertEqual(launcher.watch_pages(paths, lambda: True, grace=0.3, poll=0.05), "no_window")
+        write(paths.pages_file, '{"live": 1, "ever": true}')
+        out = []
+        t = threading.Thread(target=lambda: out.append(launcher.watch_pages(paths, lambda: True, grace=0.3, poll=0.05)))
+        t.start()
+        time.sleep(0.5)
+        self.assertEqual(out, [], "a page is open")
+        write(paths.pages_file, '{"live": 0, "ever": true}')
+        t.join(5)
+        self.assertEqual(out, ["closed"])
+        self.assertEqual(launcher.watch_pages(paths, lambda: False, poll=0.05), "backend_exit")
 
     def test_single_instance_lock(self):
         f = os.path.join(self.dir, "launcher.lock")
@@ -173,7 +215,7 @@ class Units(unittest.TestCase):
         probe = ("import sys; sys.path.insert(0, %r); import launcher; print(launcher.try_lock(%r) is None)" % (GUI, f))
         try:
             out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=30,
-                                 creationflags=NO_WINDOW).stdout.strip()
+                                 **SPAWN).stdout.strip()
             self.assertEqual(out, "True", "a second launcher sees the first one")
         finally:
             a.close()
@@ -221,7 +263,7 @@ class Flow(unittest.TestCase):
                 + ["--browser=" + b for b in browser]
                 + ["--backend-arg=--no-gateway", "--backend-arg=--root", "--backend-arg=" + self.root] + list(extra))
         p = subprocess.Popen(argv, env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                             creationflags=NO_WINDOW)
+                             **SPAWN)
         self.procs.append(p)
         return p
 
@@ -270,6 +312,10 @@ class Flow(unittest.TestCase):
         for text in (llog, blog):
             self.assertNotIn(token, text)
             self.assertNotIn("token=", text)
+        if os.name != "nt":                                        # macOS: the browser outlives its window; we stop it
+            self.assertTrue(until(lambda: os.path.exists(os.path.join(self.profile, "browser_stopped")), 10) or
+                            "browser pid" in llog, "the browser cc-free started was stopped")
+            self.assertIn("browser pid", llog)
 
     def test_quit_from_settings_ends_the_launcher_too(self):
         p = self.launch()
@@ -303,7 +349,7 @@ class Flow(unittest.TestCase):
         os.makedirs(self.state, exist_ok=True)
         orphan = subprocess.Popen([sys.executable, "-I", "-X", "utf8", RUN_PY, "--no-gateway", "--port", "0", "--root", self.root,
                                    "--state-file", self.state_file, "--stop-file", self.stop_file], env=self.env(),
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **SPAWN)
         self.procs.append(orphan)
         self.assertTrue(until(lambda: (launcher.read_state(self.state_file) or {}).get("pid") == orphan.pid, 30))
         p = self.launch()
