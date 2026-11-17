@@ -168,7 +168,7 @@ class RuleStore:
             if cwd is None:
                 bucket = doc["global"]
             else:
-                proj = doc["projects"].setdefault(key(cwd), {"cwd": ntpath.normpath(cwd), "rules": []})
+                proj = doc["projects"].setdefault(key(cwd), {"cwd": os.path.normpath(cwd), "rules": []})
                 bucket = proj["rules"]
             if any(e["rule"] == rule for e in bucket):
                 return False

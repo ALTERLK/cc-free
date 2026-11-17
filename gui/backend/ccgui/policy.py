@@ -15,6 +15,11 @@ permission questions (control_request can_use_tool, PROTOCOL.md section 6) with 
          secret     reading, copying, moving or uploading key files (endpoint.env, the key folder, credentials, ssh keys,
                     browser profiles); refused in every mode
 
+Two flavours of context (PolicyContext.posix): Windows (drive letters, %APPDATA%, Git Bash's /c/... paths) and
+macOS / Linux (/Users/..., ~/Library, /System ...), picked from the cc-free root's spelling. Either way paths are kept
+Windows-shaped inside this module (backslashes, compared without case - APFS ignores case by default, like NTFS); fs()
+turns one back into a real path before the file system is asked or a path leaves this module.
+
 Best effort, not a sandbox: bash, cmd and PowerShell command lines are parsed; what we can not see through falls to
 'uncertain' (or 'danger' when it would delete recursively). The hard wall for key files is the engine's own deny rules
 (deny_rules(), passed with --settings) plus never letting a project folder contain a key file (cwd_problem()); Bash's
@@ -109,6 +114,10 @@ _DRIVE_ONLY = re.compile(r"^([a-zA-Z]):$")
 _DRIVE_ROOT = re.compile(r"^[a-zA-Z]:\\?$")
 _MSYS_DRIVE = re.compile(r"^/(?:(?:mnt|cygdrive)/)?([a-zA-Z])(?=/|$)")
 _GLOB_CH = re.compile(r"[*?\[]")
+# macOS / Linux: top-level folders whose contents are the system's (deleting or changing them breaks the machine)
+_POSIX_SYSTEM_TOP = frozenset(("system", "library", "bin", "sbin", "usr", "etc", "private", "var", "dev", "cores", "opt",
+                               "applications", "network", "boot", "lib", "lib64", "proc", "sys", "root", "snap", "srv"))
+_POSIX_DRIVE_ROOT = re.compile(r"^\\(?:(?:volumes|mnt|media)\\[^\\]+\\?)?$", re.I)
 _SYSTEM_TOP = frozenset(("windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
                          "system volume information", "recovery", "boot", "perflogs", "msocache", "config.msi",
                          "windows.old", "$windows.~bt", "$windows.~ws", "bootmgr", "pagefile.sys", "hiberfil.sys",
@@ -124,6 +133,14 @@ _DISPOSABLE_PAT = ("*.egg-info", "*.pyc", "*.pyo", "*.log", "*.tmp", "*.o", "*.o
 
 def _norm(p):
     return ntpath.normcase(ntpath.normpath(p))
+
+
+def fs(p):
+    """A path of this module (Windows-shaped) as the file system wants it: on macOS / Linux a rooted one ('\\Users\\a')
+    is '/Users/a'. Windows paths, markers and None come back unchanged."""
+    if os.sep == "/" and isinstance(p, str) and p.startswith("\\") and not p.startswith("\\\\"):
+        return p.replace("\\", "/")
+    return p
 
 
 def _real(p):
@@ -186,9 +203,15 @@ class Target:
 class PolicyContext:
     """Where things are, for one session: its project folder, cc-free's own folders, key files, the user's home."""
 
-    def __init__(self, project, root, config_home, home=None, env=None, extra_dirs=()):
+    def __init__(self, project, root, config_home, home=None, env=None, extra_dirs=(), posix=None):
         env = os.environ if env is None else env
         j = ntpath.join
+        # macOS / Linux unless the cc-free root is spelled with a drive letter (the Windows machine, and the tests that
+        # pin a Windows context so they mean the same on every system)
+        self.posix = (not _DRIVE_ABS.match(root or "")) if posix is None else bool(posix)
+        if self.posix:
+            self._init_posix(project, root, config_home, home, env, extra_dirs)
+            return
         self.project = ntpath.normpath(project)
         self.root = ntpath.normpath(root)
         self.config_home = ntpath.normpath(config_home)
@@ -224,12 +247,72 @@ class PolicyContext:
                      "PROGRAMFILES(X86)": r"C:\Program Files (x86)", "PROGRAMDATA": r"C:\ProgramData",
                      "SYSTEMROOT": self.system_root, "WINDIR": self.system_root, "SYSTEMDRIVE": self.system_root[:2],
                      "HOMEDRIVE": h[:2], "HOMEPATH": h[2:], "USERNAME": ntpath.basename(h)}
+        self.temps = (self.temp,)
         self._markers = None
+
+    def _init_posix(self, project, root, config_home, home, env, extra_dirs):
+        """macOS / Linux: the same zones, POSIX places. Kept Windows-shaped inside (see the module notes)."""
+        n, j = ntpath.normpath, ntpath.join
+        self.project = n(project)
+        self.root = n(root)
+        self.config_home = n(config_home)
+        self.home = n(home or env.get("HOME") or os.path.expanduser("~"))
+        h, r, c = self.home, self.root, self.config_home
+        lib = j(h, "Library")
+        a = j(lib, "Application Support")
+        self.appdata = a
+        self.local = lib
+        tmp = env.get("TMPDIR") or env.get("TMP") or env.get("TEMP") or "/tmp"
+        temps = [n(tmp), n("/tmp"), n("/private/tmp"), n("/var/tmp"), n("/private/var/tmp")]
+        if tmp.startswith("/var/"):
+            temps.append(n("/private" + tmp))        # /var is a link to /private/var on macOS
+        self.temp = temps[0]
+        self.temps = tuple(dict.fromkeys(temps))
+        self.system_root = n("/System")
+        self.git_root = None                         # no Git Bash: "/x" in bash is just /x
+        self.extra_dirs = tuple(n(d) for d in extra_dirs or ())
+        self.connectors = {}
+        self.plans = j(c, "plans")
+        self.secrets = tuple(n(x) for x in (
+            j(r, "endpoint.env"), j(r, "gui", "edge-profile"), j(r, "gui", "browser-profile"), j(c, "keys"),
+            j(c, "gui", "gateway-admin.json"), j(c, ".credentials.json"), j(r, "gui", "backend", "token_header.py"),
+            j(h, ".claude", ".credentials.json"), j(h, ".ssh"), j(h, ".aws"), j(h, ".azure"), j(h, ".gnupg"),
+            j(h, ".kube"), j(h, ".docker", "config.json"), j(h, ".git-credentials"), j(h, ".netrc"), j(h, ".npmrc"),
+            j(h, ".pypirc"), j(h, ".config", "gh"), j(h, ".config", "gcloud"), j(h, ".password-store"),
+            j(lib, "Keychains"), j(lib, "Cookies"), j(lib, "Safari"), j(lib, "Mail"), j(lib, "Messages"),
+            j(lib, "Group Containers"), j(a, "Google", "Chrome"), j(a, "Microsoft Edge"), j(a, "Chromium"),
+            j(a, "BraveSoftware"), j(a, "Arc"), j(a, "Firefox", "Profiles"), j(a, "com.apple.TCC"), j(a, "1Password"),
+            j(a, "Bitwarden"), j(a, "GitHub CLI"), j(h, ".mozilla"), j(h, ".config", "google-chrome"),
+            j(h, ".config", "chromium"), "/Library/Keychains", "/private/var/db/dslocal"))
+        self.protected = tuple(n(x) for x in (
+            r, c, j(h, ".claude"), j(h, ".claude.json"), j(h, ".vscode"), j(a, "Code"), j(a, "Claude"),
+            j(h, ".config", "Code")))
+        self.exempt = tuple(n(x) for x in (j(r, "work"), j(r, "trial"), j(r, "gui", "testkit", "run")))
+        self.private = tuple(n(x) for x in (j(h, ".claude"), j(h, ".claude.json"), j(a, "Claude")))
+        user = ntpath.basename(h)
+        self.vars = {"HOME": h, "TMPDIR": self.temp, "TMP": self.temp, "TEMP": self.temp, "USER": user,
+                     "LOGNAME": user, "USERPROFILE": h}
+        self._markers = None
+
+    def native(self, p):
+        """A path of this context as the user would write it (for messages): forward slashes on macOS / Linux."""
+        return p.replace("\\", "/") if self.posix and isinstance(p, str) and not p.startswith("<") else p
+
+    def is_drive_root(self, p):
+        """C:\\ on Windows; / and a mounted volume's root (/Volumes/X) on macOS / Linux."""
+        if not _real(p):
+            return False
+        return bool(_POSIX_DRIVE_ROOT.match(ntpath.normpath(p))) if self.posix else bool(_DRIVE_ROOT.match(p))
 
     # -- zones
     def is_system(self, p):
         if not _real(p):
             return False
+        if self.posix:
+            if _under_any(p, self.temps):
+                return False
+            parts = _relparts(p, "\\")
+            return bool(parts) and parts[0] in _POSIX_SYSTEM_TOP
         if _under(p, self.system_root) or _under(p, self.git_root):
             return True
         n = _norm(p)
@@ -259,11 +342,11 @@ class PolicyContext:
             return "private" if _under_any(p, self.private) else "protected"
         if self.is_system(p):
             return "system"
-        if _under(p, self.temp):
+        if _under_any(p, self.temps):
             return "temp"
         if _under_any(p, self.extra_dirs):
             return "extra"
-        if _DRIVE_ROOT.match(p) or _same(p, self.home) or _same(p, ntpath.dirname(self.home)):
+        if self.is_drive_root(p) or _same(p, self.home) or _same(p, ntpath.dirname(self.home)):
             return "root"
         return "outside"
 
@@ -274,12 +357,18 @@ class PolicyContext:
             return "空设备"
         if p.startswith(DEVICE):
             return p[len(DEVICE):]
+        if self.posix:                          # macOS / Linux: the names as written (Windows shows them folded)
+            parts = lambda base: [x for x in ntpath.normpath(p)[len(ntpath.normpath(base).rstrip("\\")):].split("\\") if x]  # noqa: E731
+            sep = "/"
+        else:
+            parts = lambda base: _relparts(p, base)  # noqa: E731
+            sep = "\\"
         if _under(p, self.project):
-            rel = "\\".join(_relparts(p, self.project)) or "."
+            rel = sep.join(parts(self.project)) or "."
             return "项目文件夹" if rel == "." else rel
         if _under(p, self.home) and not _same(p, self.home):
-            return "~\\" + "\\".join(_relparts(p, self.home))
-        return p
+            return "~" + sep + sep.join(parts(self.home))
+        return self.native(p)
 
     # -- resolving path arguments
     def resolve(self, text, cwd, shell="bash"):
@@ -304,7 +393,18 @@ class PolicyContext:
         if low.startswith("\\\\?\\"):
             t = t[4:]
         if low.startswith("file:///"):
-            t = t[8:]
+            t = t[7:] if self.posix else t[8:]
+        if self.posix:
+            if t[0] in "\\/":
+                p = t                                   # absolute (or already one of ours)
+            else:
+                if cwd is None:
+                    return None
+                p = ntpath.join(cwd, t)
+            try:
+                return ntpath.normpath(p.replace("/", "\\"))
+            except (TypeError, ValueError):
+                return None
         if shell in ("bash", "file") and t.startswith("/") and not t.startswith("//"):
             m = _MSYS_DRIVE.match(t)
             if m:
@@ -322,7 +422,9 @@ class PolicyContext:
         elif t[0] in "\\/":
             if cwd is None:
                 return None
-            p = cwd[:2] + t
+            # same drive as the working folder; a rooted folder without one (a Windows-shaped test context on macOS)
+            # has no drive to borrow
+            p = t if cwd.startswith("\\") and not cwd.startswith("\\\\") else cwd[:2] + t
         else:
             if cwd is None:
                 return None
@@ -359,7 +461,8 @@ class PolicyContext:
             for p in self.secrets:
                 f = p.replace("\\", "/").lower()
                 m.add(f)
-                m.add("/" + f[0] + f[2:])
+                if not self.posix:
+                    m.add("/" + f[0] + f[2:])
                 if _under(p, self.home):
                     m.add("~" + f[len(self.home):])
             self._markers = tuple(sorted(m))
@@ -1205,6 +1308,7 @@ def scan_code(text, ctx, walker, from_file=False):
 
 def _read_small(p):
     try:
+        p = fs(p)
         if not os.path.isfile(p) or os.path.getsize(p) > MAX_SCRIPT:
             return None
         with open(p, "rb") as fh:
@@ -1226,7 +1330,10 @@ def _host(url):
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0")
 _CRITICAL_PROCS = frozenset(("csrss", "wininit", "winlogon", "lsass", "smss", "services", "svchost", "system",
-                             "explorer", "dwm", "fontdrvhost", "lsaiso", "ntoskrnl", "init", "systemd", "*"))
+                             "explorer", "dwm", "fontdrvhost", "lsaiso", "ntoskrnl", "init", "systemd", "*",
+                             # macOS: ending these logs the user out or takes the machine down
+                             "launchd", "kernel_task", "loginwindow", "windowserver", "securityd", "opendirectoryd",
+                             "coreservicesd", "configd", "mds", "syslogd"))
 _SAFE_PYMOD = frozenset(("unittest", "pytest", "py_compile", "compileall", "doctest", "json.tool", "timeit", "tokenize",
                          "ast", "dis", "platform", "sysconfig", "site", "this", "black", "isort", "flake8", "pylint",
                          "mypy", "ruff", "coverage", "pyflakes", "pycodestyle", "pydocstyle", "bandit", "tox", "nox",
@@ -1465,7 +1572,7 @@ class _Walker:
         if z == "plans":
             return safe("删除计划文件")
         if z == "temp":
-            if _same(p, ctx.temp) and (rec or allp or pat is None):
+            if any(_same(p, x) for x in ctx.temps) and (rec or allp or pat is None):
                 return ask_no("清空临时文件夹")
             return safe("删除临时文件：%s" % ctx.short(p))
         if rec or allp:
@@ -2248,7 +2355,7 @@ class _Walker:
             rel = mod.replace(".", "\\")
             for cand in (rel + ".py", ntpath.join(rel, "__main__.py")):
                 p = ntpath.join(self.cwd, cand)
-                if os.path.isfile(p):
+                if os.path.isfile(fs(p)):
                     return self.script(c, Word(p), "python")
         return ask("运行 Python 模块：%s" % mod)
 
@@ -2663,6 +2770,8 @@ class _Walker:
                 v = self.run(c, inner + [extra])
         else:
             v = self.run(c, inner)
+        if name in ("sudo", "doas") and self.ctx.posix:
+            return worst([v, danger("以管理员（root）身份运行（%s）：cc-free 不替你提权" % name)])
         if name in ("sudo", "doas", "runas", "gsudo"):
             return worst([v, ask_no("以管理员身份运行")])
         return v
@@ -3302,6 +3411,132 @@ class _Walker:
             return ask("查看云端（%s %s）" % (name, " ".join(p[:3])))
         return ask_no("改动云端（%s %s）" % (name, " ".join(p[:3])))
 
+    # -- macOS system tools
+    def h_macos(self, c, a, name):
+        p = [w.text for w in a[1:]]
+        low = [x.lower() for x in p]
+        sub = next((x for x in low if not x.startswith("-")), "")
+        text = " ".join(low)
+        if name == "diskutil":
+            if sub in ("", "list", "info", "information", "activity", "listfilesystems", "verifyvolume", "verifydisk",
+                       "appleraid", "corestorage") and not re.search(r"\b(?:delete|add|remove|create|enable|disable)", text):
+                return safe("查看磁盘（diskutil %s）" % sub)
+            if sub == "apfs" and len(low) > 1 and low[1] in ("list", "listsnapshots", "listcryptousers", "listvolumegroups"):
+                return safe("查看 APFS 卷（diskutil apfs %s）" % low[1])
+            if sub in ("mount", "mountdisk", "unmount", "umount", "unmountdisk", "umountdisk", "eject", "rename",
+                       "renamevolume"):
+                return ask_no("挂载、卸载或改名磁盘（diskutil %s）" % sub)
+            return danger("改磁盘、分区或卷（diskutil %s）" % sub)
+        if name in ("hdiutil",):
+            if sub in ("info", "imageinfo", "verify", "pmap", "isencrypted", "plugins", "help", ""):
+                return safe("查看磁盘映像（hdiutil %s）" % sub)
+            return ask("磁盘映像（hdiutil %s）" % sub)
+        if name in ("asr", "bless", "kextload", "kextunload", "kmutil", "fdisk", "gpt", "newfs_apfs", "newfs_hfs",
+                    "newfs_msdos", "newfs_exfat", "systemextensionsctl"):
+            if name in ("kmutil", "systemextensionsctl") and sub in ("showloaded", "list", "inspect", "print-diagnostics"):
+                return safe("查看内核扩展（%s %s）" % (name, sub))
+            if name == "bless" and ("--info" in low or "--getboot" in low):
+                return safe("查看启动盘（bless）")
+            return danger("磁盘 / 启动 / 内核扩展（%s）" % name)
+        if name == "csrutil":
+            return safe("查看系统完整性保护状态") if sub in ("status", "authenticated-root", "") and "disable" not in low \
+                else danger("改系统完整性保护（csrutil %s）" % sub)
+        if name == "spctl":
+            if any(x in ("--status", "--assess", "-a", "--list") for x in low) and \
+                    not any(x in ("--add", "--remove", "--enable", "--disable", "--master-disable", "--global-disable",
+                                  "--master-enable", "--global-enable", "--reset-default") for x in low):
+                return safe("查看 Gatekeeper")
+            return danger("改 Gatekeeper（spctl）")
+        if name == "fdesetup":
+            return safe("查看 FileVault 状态") if sub in ("status", "list", "isactive", "haspersonalrecoverykey", "") \
+                else danger("改 FileVault 加密（fdesetup %s）" % sub)
+        if name == "nvram":
+            reads = all(x in ("-p", "-x", "-xp", "-px") or (not x.startswith("-") and "=" not in x) for x in low)
+            return safe("查看 NVRAM") if reads else danger("改 NVRAM / 启动参数（nvram）")
+        if name == "security":
+            if sub in ("dump-keychain", "export", "find-generic-password", "find-internet-password", "find-key",
+                       "find-certificate", "find-identity", "dump-trust-settings", "authorizationdb"):
+                if sub in ("find-certificate", "find-identity", "dump-trust-settings") or \
+                        (sub.startswith("find-") and not any(x in ("-w", "-g") for x in low) and sub != "find-key"):
+                    return ask("查看钥匙串条目（security %s）" % sub)
+                return secret("读取钥匙串里的密码 / 密钥（security %s）" % sub)
+            if sub in ("list-keychains", "default-keychain", "login-keychain", "show-keychain-info", "verify-cert",
+                       "cms", "error", "help", ""):
+                return safe("查看钥匙串信息（security %s）" % sub)
+            return danger("改钥匙串、证书或授权（security %s）" % sub)
+        if name == "launchctl":
+            if sub in ("list", "print", "print-cache", "print-disabled", "blame", "dumpstate", "managerpid",
+                       "manageruid", "managername", "error", "version", "help", "procinfo", ""):
+                return safe("查看启动项（launchctl %s）" % sub)
+            if re.search(r"(?:^|\s)system/|/library/launchdaemons|\bsystem\b", text):
+                return danger("改系统启动项（launchctl %s）" % sub)
+            return ask_no("加载、卸载或启停启动项（launchctl %s）：会在后台长期运行程序" % sub)
+        if name == "defaults":
+            if sub in ("read", "read-type", "domains", "find", "export", "help", ""):
+                return safe("查看偏好设置（defaults %s）" % sub)
+            if "/library/preferences" in text and "/users/" not in text:
+                return danger("改系统级偏好设置（defaults %s）" % sub)
+            return ask_no("改 macOS / 应用的偏好设置（defaults %s）" % sub)
+        if name in ("dscl", "dseditgroup", "sysadminctl", "createhomedir", "passwd", "chpass", "dsenableroot",
+                    "pwpolicy", "profiles", "mdmclient"):
+            if name == "dscl" and re.search(r"\s-(?:read|list|search|readall|readpl|diff)\b|^\s*(?:\.|localhost)?\s*-(?:read|list)", " " + text):
+                return safe("查看账户目录（dscl）")
+            if name == "profiles" and sub in ("list", "show", "status", "-p", "-l", "-c", "") and not any(
+                    x in ("install", "remove", "renew", "-i", "-r", "-d") for x in low):
+                return safe("查看描述文件（profiles）")
+            return danger("改账户、密码或设备管理（%s）" % name)
+        if name in ("systemsetup", "scutil", "networksetup", "pmset", "tmutil", "softwareupdate", "mdutil", "sysctl",
+                    "socketfilterfw", "nfsd", "dnctl", "pfctl", "ifconfig", "route", "kickstart"):
+            reads = {"systemsetup": lambda: all(x.startswith("-get") or x in ("-help", "-printcommands") for x in low if x.startswith("-")) and any(x.startswith("-get") for x in low),
+                     "scutil": lambda: not any(x.startswith("--set") for x in low),
+                     "networksetup": lambda: all(not x.startswith(("-set", "-add", "-remove", "-create", "-delete", "-switch", "-import", "-detect")) for x in low),
+                     "pmset": lambda: not low or low[0] in ("-g", "-gs", "-gfh"),
+                     "tmutil": lambda: sub in ("status", "listbackups", "latestbackup", "machinedirectory", "destinationinfo", "listlocalsnapshots", "listlocalsnapshotdates", "isexcluded", "compare", "calculatedrift", "uniquesize", "version", "help", ""),
+                     "softwareupdate": lambda: any(x in ("-l", "--list", "--history", "--list-full-installers", "--help", "-h") for x in low) or not low,
+                     "mdutil": lambda: all(x in ("-s", "-a", "-v") or not x.startswith("-") for x in low),
+                     "sysctl": lambda: not any("=" in x or x == "-w" for x in low),
+                     "socketfilterfw": lambda: all(x.startswith("--get") or x in ("-h", "--help", "--listapps") for x in low if x.startswith("-")),
+                     "ifconfig": lambda: len([x for x in low if not x.startswith("-")]) <= 1,
+                     "route": lambda: sub in ("get", "monitor", "-n", ""),
+                     }
+            if reads.get(name, lambda: False)():
+                return safe("查看系统设置（%s）" % name)
+            if name == "tmutil" and sub in ("delete", "deletelocalsnapshots", "deleteinprogress", "thinlocalsnapshots",
+                                            "disable", "removedestination", "restore", "setdestination"):
+                return danger("删除或改 Time Machine 备份（tmutil %s）" % sub)
+            if name in ("softwareupdate", "mdutil"):
+                return ask_no("%s 会改系统（%s）" % (name, " ".join(p[:2])))
+            return danger("改系统、网络或电源设置（%s）" % name)
+        if name == "osascript":
+            if "administrator privileges" in text:
+                return danger("用 AppleScript 以管理员身份运行")
+            if re.search(r"\b(?:shut down|restart|log out|sleep)\b", text):
+                return danger("用 AppleScript 关机、重启或注销")
+            return ask_no("运行 AppleScript / JXA（osascript）：可以控制其他程序")
+        if name == "xattr":
+            if any(x in ("-d", "-c", "-w", "-r", "-dr", "-rd", "-cr", "-rc") for x in low):
+                if "com.apple.quarantine" in text:
+                    return ask_no("去掉下载文件的隔离标记（绕过 Gatekeeper 检查）")
+                return worst([self.v_modify(self.tg(w), "-r" in low or "-dr" in low or "-rd" in low or "-cr" in low)
+                              for w in self.pos(a[1:])[1:] or self.pos(a[1:])] or [ask("改扩展属性")])
+            return worst([self.v_read(self.tg(w)) for w in self.pos(a[1:])], safe("查看扩展属性"))
+        if name == "chflags":
+            rec = "-r" in low
+            pos = self.pos(a[1:])
+            flags = pos[0].text.lower() if pos else ""
+            if any(f in flags for f in ("schg", "sappnd", "sunlnk", "simmutable")):
+                return danger("设系统级文件标志（chflags %s）" % flags)
+            return worst([self.v_modify(self.tg(w), rec) for w in pos[1:]] or [ask("改文件标志")])
+        if name in ("installer",):
+            return ask_no("安装软件包（installer）")
+        if name == "pkgutil":
+            if any(x in ("--forget", "--expand", "--flatten", "--learn") for x in low):
+                return ask_no("改安装记录（pkgutil）")
+            return safe("查看安装记录（pkgutil）")
+        if name == "dscacheutil":
+            return safe("查看目录缓存") if "-flushcache" not in low else ask_no("清空目录缓存")
+        return ask_no("macOS 系统工具：%s" % name)
+
     def h_open(self, c, a, name):
         p = self.pos(a[1:])
         if not p:
@@ -3309,9 +3544,13 @@ class _Walker:
         t = self.tg(p[0])
         if re.match(r"^[a-z]+://", p[0].text.lower()):
             return ask("打开网址：%s" % _host(p[0].text))
-        if t.path and ntpath.splitext(t.path)[1].lower() in (".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs", ".js",
-                                                             ".lnk", ".scr", ".com", ".hta"):
+        if t.path and ntpath.splitext(t.path.rstrip("\\"))[1].lower() in (
+                ".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs", ".js", ".lnk", ".scr", ".com", ".hta",
+                ".app", ".pkg", ".mpkg", ".dmg", ".command", ".tool", ".sh", ".scpt", ".applescript", ".workflow",
+                ".terminal", ".prefpane", ".kext", ".mobileconfig"):
             return ask_no("打开（运行）程序：%s" % self.ctx.short(t.path))
+        if name == "open" and any(w.text in ("-a", "-b", "--args") for w in a[1:]):
+            return ask_no("用指定的程序打开（open -a / -b）")
         return worst([self.v_read(t), ask("用别的程序打开：%s" % (self.ctx.short(t.path) if t.path else p[0].text))])
 
     # -- PowerShell
@@ -3804,6 +4043,13 @@ _TABLE.update({
     "tskill": "h_kill", "explorer": "h_open", "open": "h_open", "xdg-open": "h_open", "code": "h_open",
     "notepad": "h_open", "invoke-item": "h_open", "msiexec": "h_sys_pkg", "pip": "h_pkg", "pip3": "h_pkg",
 })
+for _n in ("diskutil", "hdiutil", "asr", "bless", "kextload", "kextunload", "kmutil", "gpt", "newfs_apfs",
+           "newfs_hfs", "newfs_msdos", "newfs_exfat", "systemextensionsctl", "csrutil", "spctl", "fdesetup", "nvram",
+           "security", "launchctl", "defaults", "dscl", "dseditgroup", "sysadminctl", "createhomedir", "passwd", "chpass",
+           "dsenableroot", "pwpolicy", "profiles", "mdmclient", "systemsetup", "scutil", "networksetup", "pmset",
+           "tmutil", "softwareupdate", "mdutil", "sysctl", "socketfilterfw", "nfsd", "dnctl", "pfctl", "kickstart",
+           "osascript", "xattr", "chflags", "installer", "pkgutil", "dscacheutil", "ifconfig"):
+    _TABLE[_n] = "h_macos"
 _TABLE.pop("type", None)
 _TABLE["type"] = "h_info"
 
@@ -3908,7 +4154,7 @@ def _assess(tool, inp, ctx):
     if tool == "WebFetch":
         url = str(inp.get("url") or "")
         if url.lower().startswith("file:"):
-            return w.v_read(tgt(re.sub(r"(?i)^file:/*", "", url)))
+            return w.v_read(tgt(re.sub(r"(?i)^file:/*", "/" if ctx.posix else "", url)))
         host = _host(url)
         return ask("访问网页：%s" % ("本机服务" if host in _LOCAL_HOSTS else host))
     if tool in _SAFE_TOOLS:
@@ -4017,14 +4263,20 @@ def _assess_mcp(tool, ctx, inp=None):
 # ---- what the rest of the backend needs ---------------------------------------------------------------------------------
 def deny_rules(ctx):
     """Engine deny rules (for --settings) that keep every tool off the key files. Spelling per PROTOCOL.md 16:
-    'E:/a/b' (forward slashes) works for Read and Edit, files and folders (/**), case-insensitively."""
+    'E:/a/b' (forward slashes) works for Read and Edit, files and folders (/**), case-insensitively. macOS / Linux: an
+    absolute path is written '//a/b' (a single leading slash would be relative to the settings file)."""
     out = []
-    for p in ctx.secrets:
+
+    def spell(p):
         f = p.replace("\\", "/")
+        return "/" + f if ctx.posix and f.startswith("/") else f
+
+    for p in ctx.secrets:
+        f = spell(p)
         for tool in ("Read", "Edit"):
             out.append("%s(%s)" % (tool, f))
             out.append("%s(%s/**)" % (tool, f))
-    root_env = ntpath.join(ctx.root, "endpoint.env").replace("\\", "/")
+    root_env = spell(ntpath.join(ctx.root, "endpoint.env"))
     out += ["Read(%s*)" % root_env, "Edit(%s*)" % root_env]
     # G10: key-like files anywhere in the project, by name. An "@file" mention is read by the engine itself, past cc-free's
     # permission check: only these rules stop it (e2e 8j, g10_probe6 - "**/x" covers the project, all spellings of the path)
@@ -4049,7 +4301,7 @@ def cwd_problem(ctx, cwd=None):
         return "这个文件夹里有密钥文件（%s）" % hit
     if ctx.is_protected(p):
         return "这是 cc-free 自己或你原来的 Claude 的文件夹"
-    if ctx.is_system(p) or _DRIVE_ROOT.match(p) or _same(p, ctx.home) or _same(p, ntpath.dirname(ctx.home)):
+    if ctx.is_system(p) or ctx.is_drive_root(p) or _same(p, ctx.home) or _same(p, ntpath.dirname(ctx.home)):
         return "这是系统文件夹、盘符根目录或家目录"
     return None
 
@@ -4065,7 +4317,7 @@ def grant_problem(ctx, folder):
         return "里面有密钥文件"
     if ctx.is_protected(p) or _under_any(p, ctx.private):
         return "是 cc-free 自己或你原来的 Claude 的文件夹"
-    if ctx.is_system(p) or _DRIVE_ROOT.match(p) or _same(p, ctx.home) or _under(ctx.home, p):
+    if ctx.is_system(p) or ctx.is_drive_root(p) or _same(p, ctx.home) or _under(ctx.home, p):
         return "范围太大（系统文件夹、盘符根目录或家目录）"
     return None
 

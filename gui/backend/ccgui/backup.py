@@ -36,6 +36,13 @@ def _norm(p):
     return ntpath.normcase(ntpath.normpath(p))
 
 
+def _native(p):
+    """policy.py keeps paths Windows-shaped (backslashes) on every system; on macOS / Linux a rooted one is a POSIX path."""
+    if os.sep == "/" and isinstance(p, str) and p.startswith("\\") and not p.startswith("\\\\"):
+        return p.replace("\\", "/")
+    return p
+
+
 def _inside(p, base):
     a, b = _norm(p), _norm(base).rstrip("\\")
     return a == b or a.startswith(b + "\\")
@@ -59,6 +66,7 @@ class BackupStore:
         """(kind, path, pattern, recursive) -> {absolute path: kind}, only inside the project, links not followed."""
         out = {}
         for kind, path, pattern, rec in items:
+            path = _native(path)
             if not path or not _inside(path, project):
                 continue
             if pattern:

@@ -17,7 +17,7 @@ from ccgui.preview import PreviewError  # noqa: E402
 
 class Convert(unittest.TestCase):
     def setUp(self):
-        self.d = tempfile.mkdtemp(prefix="pv-")
+        self.d = os.path.realpath(tempfile.mkdtemp(prefix="pv-"))      # macOS: the temp folder is behind a link
         docfixtures.all_in(self.d)
 
     def tearDown(self):
@@ -68,7 +68,7 @@ class Convert(unittest.TestCase):
         self.assertFalse(preview.info(os.path.join(self.d, "tool.exe"))["openable"], "never started by 用默认程序打开")
 
     def test_which_files_may_be_served(self):
-        other = tempfile.mkdtemp(prefix="pv-out-")
+        other = os.path.realpath(tempfile.mkdtemp(prefix="pv-out-"))
         self.addCleanup(shutil.rmtree, other, True)
         with open(os.path.join(other, "x.pdf"), "w") as f:
             f.write("x")
@@ -140,14 +140,19 @@ class Api(unittest.TestCase):
         self.assertEqual(self.api.get(self.q(sid, "preview", "../../x.pdf"))[0], 403)
         with open(os.path.join(self.cwd, "run.bat"), "w") as f:
             f.write("echo hi")
+        doc = os.path.join(os.path.realpath(self.cwd), "report.docx")
         with unittest.mock.patch("os.startfile", create=True) as sf, unittest.mock.patch("subprocess.Popen") as po:
             self.assertEqual(self.api.post("/api/sessions/%s/open" % sid, {"path": "report.docx"})[0], 200)
-            self.assertEqual(sf.call_args[0][0], os.path.join(os.path.realpath(self.cwd), "report.docx"))
+            if os.name == "nt":
+                self.assertEqual(sf.call_args[0][0], doc)
+            else:                                                  # macOS: `open <file>` (the document's own app)
+                self.assertEqual(po.call_args[0][0], ["open", doc])
+            opened = sf.call_count + po.call_count
             st, js = self.api.post("/api/sessions/%s/open" % sid, {"path": "run.bat"})
             self.assertEqual((st, js["error"]["code"]), (403, "not_openable"), "never starts a program")
-            self.assertEqual(sf.call_count, 1)
+            self.assertEqual(sf.call_count + po.call_count, opened)
             self.assertEqual(self.api.post("/api/sessions/%s/open" % sid, {"path": "run.bat", "reveal": True})[0], 200)
-            self.assertEqual(po.call_args[0][0][:2], ["explorer.exe", "/select,"])
+            self.assertEqual(po.call_args[0][0][:2], ["explorer.exe", "/select,"] if os.name == "nt" else ["open", "-R"])
             self.assertEqual(self.api.req("POST", "/api/sessions/%s/open" % sid, {"path": "report.docx"}, csrf=False)[0], 403)
 
     def test_a_turn_that_made_documents_shows_cards(self):

@@ -77,7 +77,8 @@ class Recall(unittest.TestCase):
         text = R.render([dict(note("k", "token " + KEY, desc="d"), label="user", key="user:k.md")])
         self.assertNotIn(KEY, text)
         self.assertIn("about the user", text)
-        self.assertEqual(R.memory_dir_of(r"E:\c\projects\E--p\abc.jsonl"), r"E:\c\projects\E--p\memory")
+        base = os.path.join(r"E:\c" if os.name == "nt" else "/c", "projects", "E--p")
+        self.assertEqual(R.memory_dir_of(os.path.join(base, "abc.jsonl")), os.path.join(base, "memory"))
 
 
 class Rules(unittest.TestCase):

@@ -55,9 +55,10 @@ class Parts(unittest.TestCase):
         self.assertEqual(EN.project_files(os.path.join(self.dir, "nope")), [])
 
     def test_memory_dir_follows_the_git_root_and_files_are_found_by_name(self):
-        d = EN.memory_dir_for(r"C:\cfg", os.path.join(self.dir, "src", "app"))
-        self.assertTrue(d.startswith(r"C:\cfg\projects"))
-        self.assertTrue(d.endswith(EN.re.sub(r"[^A-Za-z0-9]", "-", self.dir) + "\\memory"), d)
+        cfg = r"C:\cfg" if os.name == "nt" else "/cfg"
+        d = EN.memory_dir_for(cfg, os.path.join(self.dir, "src", "app"))
+        self.assertTrue(d.startswith(os.path.join(cfg, "projects")))
+        self.assertTrue(d.endswith(EN.re.sub(r"[^A-Za-z0-9]", "-", self.dir) + os.sep + "memory"), d)
         files = EN.project_files(self.dir)
         self.assertEqual(EN.mentioned_files("calc 还是不对", files), ["calc.py"])
         self.assertEqual(EN.mentioned_files("看看 main.py", files), [os.path.join("src", "app", "main.py")])

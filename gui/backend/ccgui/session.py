@@ -111,7 +111,14 @@ def blank_note(text):
 
 
 def _rule_dir(content):
-    """'//e/a/b/**' or 'E:/a/b/**' (an engine Read rule) -> 'E:\\a\\b', else None."""
+    """'//e/a/b/**' or 'E:/a/b/**' (an engine Read rule) -> 'E:\\a\\b', else None. macOS / Linux: '//a/b/**' (the
+    engine's spelling of an absolute path) or '~/a/b/**' -> '/a/b' / '<home>/a/b'."""
+    if os.name != "nt":
+        c = content or ""
+        m = re.match(r"^//(.+?)/?(?:\*\*)?$", c) or re.match(r"^~/(.+?)/?(?:\*\*)?$", c)
+        if not m:
+            return None
+        return os.path.normpath(("/" if c.startswith("//") else os.path.expanduser("~") + "/") + m.group(1))
     m = re.match(r"^//([a-zA-Z])/(.*?)/?(?:\*\*)?$", content or "") or re.match(r"^([a-zA-Z]):/(.*?)/?(?:\*\*)?$", content or "")
     if not m:
         return None
@@ -911,7 +918,7 @@ class Session:
                         add({"kind": "rules", "rules": [{"toolName": "WebFetch", "ruleContent": rc}], "persist": True,
                              "label": "总是允许访问 %s（这个项目）" % rc[7:]})
             elif kind == "addDirectories":
-                dirs = [ntpath.normpath(x) for x in s.get("directories") or [] if isinstance(x, str) and x.strip()]
+                dirs = [os.path.normpath(x) for x in s.get("directories") or [] if isinstance(x, str) and x.strip()]
                 dirs = [x for x in dirs if not policy.grant_problem(ctx, x)]
                 if dirs:
                     add({"kind": "dirs", "directories": dirs, "persist": False,
