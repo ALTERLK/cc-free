@@ -409,7 +409,7 @@ class Engines:
         if not self.is_installed(v):
             raise EngineError("not_installed", "版本 %s 没有安装" % v, 404)
         if self.job_running():
-            raise EngineError("busy", "升级任务还在进行（可能在另一个窗口或 upgrade-engine.bat 里），等它结束再切换", 409)
+            raise EngineError("busy", "升级任务还在进行（可能在另一个窗口或升级脚本 upgrade-engine 里），等它结束再切换", 409)
         st = self.state()
         if st["legacy"] and st["active"]:
             raise EngineError("legacy", "原来的引擎还在 app\\ 里，cc-free 下次启动时会搬到 engines\\：重开 cc-free 后再切换", 409)
@@ -554,7 +554,7 @@ class Job:
             except (OSError, ValueError):
                 pid = 0
             if pid and _alive(pid):
-                raise EngineError("busy", "另一个升级任务正在进行（可能是 upgrade-engine.bat）", 409)
+                raise EngineError("busy", "另一个升级任务正在进行（可能是升级脚本 upgrade-engine）", 409)
             os.remove(self.lock_path)
             fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         os.write(fd, str(os.getpid()).encode())

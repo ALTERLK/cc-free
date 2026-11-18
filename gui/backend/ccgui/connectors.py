@@ -163,11 +163,22 @@ class Connectors:
         """A local connector this machine can run (computer control: Windows, and the server file is there)."""
         return cid == "computer" and sys.platform == "win32" and os.path.isfile(COMPUTER_MCP)
 
+    @staticmethod
+    def unavailable_why(cid):
+        """Why a local connector can not run here (shown in the menu and in Settings), or None."""
+        if cid == "computer" and sys.platform == "darwin":
+            return "Mac 暂不支持（电脑操控目前只有 Windows 版）"
+        if cid == "computer" and sys.platform != "win32":
+            return "这个系统暂不支持（电脑操控目前只有 Windows 版）"
+        return None
+
     def view(self):
         out = []
         for cid, cat in CATALOG.items():
             if cat.get("local"):
-                out.append({"id": cid, "name": cat["name"], "local": True, "has_token": False, "ready": self.available(cid),
+                ok = self.available(cid)
+                out.append({"id": cid, "name": cat["name"], "local": True, "has_token": False, "ready": ok,
+                            "why": None if ok else self.unavailable_why(cid),
                             "mode": "local", "toolsets": [], "default_on": False, "all_toolsets": [], "host": None})
                 continue
             o = self.options(cid)

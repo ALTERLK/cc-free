@@ -1107,3 +1107,50 @@ esults\g10_deepseek.json`）
 - 现在两组的差别主要在打扰：之前那组还有 5 张卡（运行项目里的脚本、用 xxd 看文件、往临时目录复制文件），之后那组由判官放行，0 张。
 - 之后那组输入 token 多 7%：经验包每次请求都在系统提示里；按模糊需求加功能多用了 2 次请求。
 - 局限和第一次一样：每组只跑一次，任务都不难，没有和真正的 Claude Code 对比。
+
+## 9x. macOS 适配（2026-11-30，分支 `mac-port`）
+
+同一份代码，Windows 和 macOS 都能跑，不是另起一个版本。Windows 上的行为不变：凡是平台相关的地方都写成"Windows 一支保持原样 + POSIX 一支"。
+
+**启动器**
+- `cc-free.py`（外加一层很薄的 `cc-free.sh`）是 `cc-free.ps1` 的 POSIX 版，步骤一一对应：清掉继承的 `ANTHROPIC_*` / `CLAUDE*` / `DISABLE_*` / `MAX_THINKING_*` / `MCP_TIMEOUT*` / `API_TIMEOUT_*`（不区分大小写）→ 读 `endpoint.env`（值从不打印）→ 缺项、非 https 且不是回环、Anthropic 的域名、不在 `ALLOWED_HOSTS` 里，一律拒绝（退出码 2）→ 校验 `CC_FREE_PROFILE` → `CLAUDE_CONFIG_DIR=~/.cc-free`，`CC_FREE_HOME` / `CC_FREE_ENV` / `CC_FREE_CWD` 只认根目录里面的路径（先展开链接，再不区分大小写比较）→ `NO_PROXY` 加回环、关掉遥测和自动更新 → 问网关的 `/_egress` 拿到守门端口设成 `HTTPS_PROXY`，问不到就拒绝启动 → 文件检查点、`CC_FREE_TMPDIR` → 按 `engines/active.json` 选 `node_modules/.bin/claude`，最后 `exec`（引擎沿用启动器的进程号和进程组）。
+- `config.engine_prefix()`：Windows 上是 `cmd.exe /c cc-free.bat`，其他系统是 `python -I -X utf8 cc-free.py`。
+
+**进程**（`ccgui/procs.py`）
+- POSIX 上子进程用 `start_new_session=True` 起，自成一个进程组。关闭时先对这个组发 SIGTERM，2 秒后还在就发 SIGKILL。只对子进程自己领头的组发信号，绝不碰后端自己所在的组。Windows 上仍然是 `CREATE_NO_WINDOW` 加 `taskkill /T /F`。
+- 后端收到 SIGTERM 会体面退出（Windows 上对应的是 SIGBREAK）。
+- 升级检查时盯外连：Windows 用 `netstat` 加 `QueryFullProcessImageName`，macOS 用 `lsof -nP -iTCP` 加 `ps -o command=`。
+- macOS 上正在运行的引擎不会锁住自己的文件夹，所以删旧版本、搬 `app/` 之前，先用 `ps` 看看有没有进程正在从那个文件夹里跑。
+
+**窗口**（`gui/launcher.py`）
+- 优先用 Google Chrome，其次 Microsoft Edge、Chromium，都用 `--app` 模式，配置文件夹是 `gui/browser-profile`。另外加 `--use-mock-keychain`：新建的 Chrome 配置否则会去钥匙串里要"Chrome Safe Storage"，cc-free 不碰你的钥匙串。三个浏览器都没有时，用默认浏览器打开页面（这时就不是独立配置了）。
+- macOS 上的 Chrome 关掉最后一个窗口后不会退出，也没有 `lockfile` 可看（用的是 `SingletonLock` 链接，指向"主机名-进程号"），所以"窗口全关了"改由页面自己说：
+  - 每个页面有一个随机 id，跟着每次请求发出去（`X-CCGUI-Page`，页面本来就每 3 秒问一次 `/api/state`）；
+  - 关页面时 `pagehide` 发 `POST /api/bye`；
+  - `server.Pages` 记录还开着的页面（3 分钟没动静的也算关了），后端每秒写一次 `gui/state/pages.json`；
+  - 启动器看到最后一个页面也走了，就停掉后端，再停掉它自己起的那个浏览器：只停那一个，也就是它起的进程，或者占着 cc-free 自己配置文件夹 `SingletonLock` 的那个进程。
+- 双击 `start-gui.command` 启动。它在后台起启动器之后就退出，终端窗口可以直接关。消息框用 `osascript`；单实例锁用 `flock`。
+- 清理配置文件夹（`housekeeping`）在 macOS 上看 `SingletonLock` 判断浏览器还在不在用；你自己浏览器的数据目录（`~/Library/Application Support/Google/Chrome`、`Microsoft Edge` 等）一律拒绝碰。
+
+**权限策略**（`policy.py`）
+- `PolicyContext` 有两种风格，按 cc-free 根目录的写法自动选：带盘符的是 Windows，否则是 POSIX。Windows 的那批测试固定用 Windows 风格，所以在任何系统上都能跑。
+- 模块内部的路径一直是 Windows 形状（反斜杠，不区分大小写比较，正好对上 APFS 默认不区分大小写）。`fs()` 在读文件、或者路径要交给别的模块之前，把它换回真实路径。
+- macOS 的分区：系统（`/System`、`/Library`、`/usr`、`/bin`、`/sbin`、`/etc`、`/private`、`/var`、`/opt`、`/Applications` 等，临时目录除外）；临时目录（`$TMPDIR`、`/tmp`、`/private/tmp`、`/var/tmp`）；"盘符根"（`/` 和 `/Volumes/X`）。
+- 密钥位置：Windows 那份清单之外，加上 `~/Library/Keychains`、`Cookies`、`Safari`、`Mail`、`Messages`、`Group Containers`，Chrome / Edge / Brave / Arc / Firefox 的配置，密码管理器，`/Library/Keychains`，以及 `gui/browser-profile`。
+- 引擎的拒绝规则写成 `Read(//Users/...)`：两个斜杠开头才表示绝对路径，单个 `/` 是相对于设置文件的。
+- macOS 命令：
+  - `sudo` / `doas` 判为危险：cc-free 不替你提权，无头引擎也没法输密码。
+  - 下面这些命令，只是查看的放行，改动的问你或者拒绝：`diskutil`、`hdiutil`、`asr`、`bless`、`kext*`、`csrutil`、`spctl`、`fdesetup`、`nvram`、`security`（读钥匙串里的密码算"密钥"）、`launchctl`、`defaults`、`dscl` 等账户工具、`systemsetup`、`networksetup`、`pmset`、`tmutil`、`softwareupdate`、`osascript`、`xattr`（去掉隔离标记）、`chflags`、`installer`、`pkgutil`。
+  - `killall loginwindow` / `WindowServer` 判为危险；`open -a`、打开 `.app` / `.pkg` / `.command` 要问。
+- 测试：`test_policy_posix.py`。
+
+**其它**
+- 经验包分平台：Windows 那几条（Git Bash、`python -X utf8`、CRLF）只发给 Windows；macOS 发 zsh 的 glob、BSD 版 sed / grep、没有 `timeout`、`python3`、Homebrew、APFS 大小写、不要 `sudo`。
+- 预览：项目根目录上面的链接（macOS 的 `/var`、`/tmp` 都是指向 `/private/...` 的链接）不再算"链接"。修好之前，放在 `/tmp` 下的项目整个都没法预览。
+- 打开文件用 `open`，在 Finder 里显示用 `open -R`。
+- 电脑操控在 macOS 上关闭，界面写着"Mac 暂不支持"。以后移植要用 Quartz 或 pyautogui，还需要在系统设置里给"辅助功能"和"屏幕录制"权限。
+- 新脚本：`start-gui.command`、`cc-free.sh`、`upgrade-engine.sh`、`gateway/start-gateway.sh`。`gui/g0`、`gui/spike`、`gui/prototype` 里是当初一次性的探针和原型，仍然只在 Windows 上用。
+
+**验证**
+- macOS 上单元测试全部通过（新增启动器、进程组、页面计数、POSIX 权限策略等测试）。
+- **回 Windows 要再跑一遍**：`python -I -X utf8 gui\backend\tests\run_tests.py` 和 `e2e_offline.py`。Windows 一支没有改动，但 `procs.py`、`launcher.py`、`fake_browser.py`、`housekeeping.py` 等文件重新组织过，只有在 Windows 上才能真正验证。

@@ -2,7 +2,8 @@
 
 Three parts:
   * the seed pack (SEED): short working rules from mistakes agents made on this machine (Windows paths in Git Bash, UTF-8,
-    shells eating backslashes, CRLF, read before edit, verify before done ...). Sent with initialize.appendSystemPrompt, so
+    shells eating backslashes, CRLF, read before edit, verify before done ...). The first rules are per system
+    (SEED_PLATFORM: Windows / macOS / Linux), the rest are the same everywhere. Sent with initialize.appendSystemPrompt, so
     it is in every request's system prompt (also after compaction) and stays in the provider's prompt cache.
   * per-family hints (FAMILY_HINTS): what DeepSeek / GLM / Qwen models tend to get wrong in an agent loop.
   * learned rules (Cortex, arXiv 2610.14216: short rules distilled from corrections help small models most). After a turn
@@ -31,16 +32,32 @@ SYSTEM_BUDGET = 1600          # characters of learned trigger-less rules in the 
 MAX_RULES = 200
 STALE_DAYS = 30
 
-SEED = """# cc-free experience pack
-Working rules learned from mistakes agents made on this kind of setup. Follow them unless the user says otherwise.
-- This is Windows. The Bash tool is Git Bash: write paths with forward slashes or quote Windows paths; an unquoted \
+SEED_HEAD = """# cc-free experience pack
+Working rules learned from mistakes agents made on this kind of setup. Follow them unless the user says otherwise."""
+
+SEED_PLATFORM = {
+    "windows": """- This is Windows. The Bash tool is Git Bash: write paths with forward slashes or quote Windows paths; an unquoted \
 backslash is eaten by bash. Use /dev/null, not NUL. PowerShell syntax does not work inside Bash.
 - Python: run it with `python -X utf8` (or PYTHONUTF8=1) so Chinese text does not crash on the console code page; open \
 files with encoding="utf-8".
 - Shells may change backslashes and "\\n" inside heredocs and inline scripts. To write code that has escapes or Windows \
 paths, use the Write tool instead of echo / heredoc.
-- Keep a file's line endings (CRLF or LF) when you edit it; never convert a whole file by accident.
-- Read a file before editing it, edit with exact unique text, and after a failed edit read the file again instead of \
+- Keep a file's line endings (CRLF or LF) when you edit it; never convert a whole file by accident.""",
+    "macos": """- This is macOS. The shell is zsh: unmatched globs are an error ("no matches found"), so quote patterns like \
+'*.py' or "x[1]"; word splitting of unquoted variables differs from bash.
+- The command-line tools are BSD ones: `sed -i ''` needs the empty suffix argument, `grep -P` does not exist (use \
+`grep -E` or rg), there is no `timeout` (use `perl -e 'alarm N; exec @ARGV'` or Python), `date`, `stat`, `find` \
+and `xargs` take other options than GNU's.
+- Python is `python3` (`python` may not exist); pip is `python3 -m pip`. Homebrew lives in /opt/homebrew (Apple \
+silicon) or /usr/local; installing with brew changes the user's machine - ask first.
+- Paths are case-insensitive but case-preserving (APFS): keep a file's exact name. /tmp and /var are links to /private/...
+- Never use sudo; do not change system settings (defaults write, launchctl, csrutil, diskutil ...) unless asked.""",
+    "linux": """- This is Linux with GNU tools; Python is `python3`. Do not use sudo or change system settings unless asked.""",
+}
+
+PLATFORM = "windows" if os.name == "nt" else "macos" if os.uname().sysname == "Darwin" else "linux"
+
+SEED_COMMON = """- Read a file before editing it, edit with exact unique text, and after a failed edit read the file again instead of \
 guessing.
 - After changing code, run the relevant test, build or the program before you say it is done; if you cannot, say so.
 - For work of 3 or more steps keep the task list current so the user can follow.
@@ -49,6 +66,13 @@ guessing.
 - Never print, copy or send keys, tokens or the files that hold them (.env, endpoint.env, *.key, credentials).
 - Stay inside the request: no unrelated refactors, new dependencies, commits or pushes unless the user asks.
 - Answer in the user's language. End with a short summary: what changed, how it was checked, what is left."""
+
+
+def seed_for(platform=PLATFORM):
+    return "\n".join((SEED_HEAD, SEED_PLATFORM[platform], SEED_COMMON))
+
+
+SEED = seed_for()
 
 FAMILY_HINTS = (
     (re.compile(r"deepseek", re.I), """# Notes for this model (DeepSeek)

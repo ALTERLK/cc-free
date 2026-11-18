@@ -373,7 +373,8 @@
       if (c.local) {                                   // G9: computer control - nothing to fill in, only what it does
         return h("div", { class: "prov" },
           h("div", { class: "prov-h" }, CF.iconEl("monitor"), h("span", { class: "prov-n", text: c.name }),
-            h("span", { class: "chip " + (c.ready ? "ok" : "warn"), text: c.ready ? "可用" : "这台电脑上用不了" }), h("span", { class: "chip", text: "默认关闭" })),
+            h("span", { class: "chip " + (c.ready ? "ok" : "warn"), text: c.ready ? "可用" : (c.why ? c.why.split("（")[0] : "这台电脑上用不了") }), h("span", { class: "chip", text: "默认关闭" })),
+          c.why ? note(c.why + "。以后移植到 Mac 需要在「系统设置 → 隐私与安全性」里给「辅助功能」和「屏幕录制」权限。", "warn") : null,
           note("让助手看屏幕、用鼠标和键盘操作别的应用（cc-free 自己的小服务器，只在本机运行）。在输入框的「+」里按对话打开，每次打开都会先问你。"),
           note("安全：点击、打字和按键只进你在卡片上授权过的应用；终端、注册表编辑器、任务管理器和 cc-free 自己的窗口永远不能授权；"
             + "标准的密码框里不会打字。「自动」模式下截图和授权过的操作直接执行，「手动」模式每一步都问。"),
