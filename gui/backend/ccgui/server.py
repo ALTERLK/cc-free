@@ -494,7 +494,8 @@ class Handler(BaseHTTPRequestHandler):
     def _connectors_brief(self):
         try:
             return [{"id": c["id"], "name": c["name"], "ready": c.get("ready") if c.get("local") else c["has_token"],
-                     "mode": c["mode"], "default_on": c["default_on"], "local": bool(c.get("local"))}
+                     "mode": c["mode"], "default_on": c["default_on"], "local": bool(c.get("local")),
+                     **({"why": c["why"]} if c.get("why") else {})}
                     for c in self.app.manager.connectors.view()]
         except Exception:
             return []
