@@ -231,11 +231,14 @@ class Server(unittest.TestCase):
 class Registry(unittest.TestCase):
     def test_computer_is_local_never_on_by_default(self):
         reg = C.Connectors(os.devnull + "-none.json", os.devnull + "-keys", computer_args=["--no-overlay"])
-        self.assertEqual("computer" in reg.ready(), sys.platform == "win32")
+        self.assertEqual("computer" in reg.ready(), reg.available("computer"))
+        self.assertEqual(reg.available("computer"), sys.platform == "win32" or (sys.platform == "darwin" and (
+            C.mac_helper_built() or bool(__import__("shutil").which("swiftc")))))
         self.assertNotIn("computer", reg.defaults())
         cfg = reg.server_config("computer")
         self.assertEqual(cfg["type"], "stdio")
-        self.assertTrue(cfg["args"][-2].endswith("computer_mcp.py"))
+        self.assertTrue(any(a.endswith("computer_mcp.py") for a in cfg["args"]))
+        self.assertEqual("--mac-dir" in cfg["args"], sys.platform == "darwin", "macOS: the helper's socket folder")
         self.assertEqual(cfg["args"][-1], "--no-overlay")
         self.assertEqual(reg.tool_info(["computer"])["computer"]["computer"], True)
         v = [x for x in reg.view() if x["id"] == "computer"][0]

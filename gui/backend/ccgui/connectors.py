@@ -9,6 +9,7 @@ gui\\backend\\token_header.py, which the engine runs on every connection and whi
 never read."""
 import json
 import os
+import shutil
 import re
 import sys
 import tempfile
@@ -17,6 +18,22 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN_HEADER = os.path.normpath(os.path.join(HERE, "..", "token_header.py"))
+MAC_HELPER = os.path.normpath(os.path.join(HERE, "..", "..", "computer", "mac", "build", "cc-free Computer.app",
+                                           "Contents", "MacOS", "ccfree-computer"))
+
+
+MAC_NOTES = [
+    "让助手看屏幕、用鼠标和键盘操作别的应用（cc-free 自己的小助手「cc-free 电脑操控」，只在本机运行）。在输入框的「+」里按对话打开，每次打开都会先问你。",
+    "第一次用要在 系统设置 → 隐私与安全性 里，给「cc-free 电脑操控」打开「辅助功能」和「屏幕录制」：权限只给这个助手，不给终端或 Python。",
+    "看得更准：助手直接读窗口里的按钮、输入框和文字（无障碍接口），能不动鼠标就按下按钮、填好输入框；屏幕上的字在本机识别。",
+    "安全：截图里只有你授权过的应用（其它应用根本不进图）；终端、钥匙串访问、密码、系统设置、活动监视器、脚本编辑器、自动操作、快捷指令和 cc-free 自己的窗口永远不能授权；密码框里不会打字。「自动」模式下截图和授权过的操作直接执行，「手动」模式每一步都问。",
+    "停止：菜单栏出现「● cc-free」、屏幕顶部有红条时就在操控中。按 ⌃⌥Q、点菜单栏里的「停止电脑操控」，或把鼠标推到屏幕左上角，会立刻停下并在这个对话里关掉电脑操控。",
+    "截图会发给看图模型（设置 → 模型），所以操控期间别在已授权的应用里留敏感内容。",
+]
+
+def mac_helper_built():
+    return os.path.isfile(MAC_HELPER)
+
 STOP_MARK = "[cc-free:computer-stopped]"        # computer_mcp.py says so in every answer once the user stopped it
 COMPUTER_MCP = os.path.normpath(os.path.join(HERE, "..", "..", "computer", "computer_mcp.py"))   # G9
 
@@ -160,26 +177,39 @@ class Connectors:
         self.save(doc)
 
     def available(self, cid):
-        """A local connector this machine can run (computer control: Windows, and the server file is there)."""
-        return cid == "computer" and sys.platform == "win32" and os.path.isfile(COMPUTER_MCP)
+        """A local connector this machine can run (computer control: Windows; macOS with its helper app built or
+        buildable here - the Xcode command line tools' swiftc - and the server file is there)."""
+        if cid != "computer" or not os.path.isfile(COMPUTER_MCP):
+            return False
+        if sys.platform == "win32":
+            return True
+        return sys.platform == "darwin" and (mac_helper_built() or bool(shutil.which("swiftc")))
 
     @staticmethod
     def unavailable_why(cid):
         """Why a local connector can not run here (shown in the menu and in Settings), or None."""
         if cid == "computer" and sys.platform == "darwin":
-            return "Mac 暂不支持（电脑操控目前只有 Windows 版）"
+            return "这台 Mac 缺少编译工具（先在终端运行 xcode-select --install）"
         if cid == "computer" and sys.platform != "win32":
-            return "这个系统暂不支持（电脑操控目前只有 Windows 版）"
+            return "这个系统暂不支持（电脑操控有 Windows 和 macOS 版）"
         return None
+
+    def mac_dir(self):
+        """macOS: cc-free's own folder for the computer-control helper's private socket (next to the keys folder)."""
+        return os.path.join(os.path.dirname(self.keys_dir), "gui", "computer")
 
     def view(self):
         out = []
         for cid, cat in CATALOG.items():
             if cat.get("local"):
                 ok = self.available(cid)
-                out.append({"id": cid, "name": cat["name"], "local": True, "has_token": False, "ready": ok,
-                            "why": None if ok else self.unavailable_why(cid),
-                            "mode": "local", "toolsets": [], "default_on": False, "all_toolsets": [], "host": None})
+                row = {"id": cid, "name": cat["name"], "local": True, "has_token": False, "ready": ok,
+                       "why": None if ok else self.unavailable_why(cid)}
+                if cid == "computer" and sys.platform == "darwin":
+                    row["stop"] = "⌃⌥Q 或菜单栏「停止」"
+                    row["notes"] = MAC_NOTES
+                out.append(dict(row, **{
+                            "mode": "local", "toolsets": [], "default_on": False, "all_toolsets": [], "host": None}))
                 continue
             o = self.options(cid)
             out.append({"id": cid, "name": cat["name"], "has_token": self.has_token(cid), "mode": o["mode"],
@@ -210,8 +240,9 @@ class Connectors:
 
     def server_config(self, cid):
         if cid == "computer":
+            mac = ["--mac-dir", self.mac_dir()] if sys.platform == "darwin" else []
             return {"type": "stdio", "command": helper_python(self.python),
-                    "args": ["-I", "-X", "utf8", COMPUTER_MCP] + self.computer_args}
+                    "args": ["-I", "-X", "utf8", COMPUTER_MCP] + mac + self.computer_args}
         o = self.options(cid)
         return {"type": "http", "url": self.url(cid, o["mode"]), "headersHelper": self.helper_command(cid)}
 

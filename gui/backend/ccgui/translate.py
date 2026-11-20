@@ -13,6 +13,8 @@ by itself - it answers a background task (an async sub-agent, a background comma
 model's output. That one gets an 'auto_turn' event first (PROTOCOL.md section 17).
 """
 import base64
+import sys
+import os
 import io
 import difflib
 import time
@@ -98,8 +100,40 @@ def block_text(content):
     return ""
 
 
+def _thumb_sips(b64, width=480):
+    """macOS without Pillow: the system's own `sips` makes the thumbnail (nothing to install)."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not shutil.which("sips"):
+        return None
+    d = tempfile.mkdtemp(prefix="ccthumb-")
+    try:
+        src, dst = os.path.join(d, "in"), os.path.join(d, "out.jpg")
+        with open(src, "wb") as fh:
+            fh.write(base64.b64decode(b64))
+        for q in (60, 45, 30):
+            r = subprocess.run(["sips", "-Z", str(width), "-s", "format", "jpeg", "-s", "formatOptions", str(q), src,
+                                "--out", dst], capture_output=True, timeout=20)
+            if r.returncode != 0 or not os.path.isfile(dst):
+                return None
+            with open(dst, "rb") as fh:
+                url = "data:image/jpeg;base64," + base64.b64encode(fh.read()).decode("ascii")
+            if len(url) < 60000:
+                return url
+        return None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _thumb(b64, width=480):
     """A small JPEG (data URL) of one picture a tool returned (G9: computer-control screenshots), for the page."""
+    try:
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        return _thumb_sips(b64, width) if sys.platform == "darwin" else None
     try:
         from PIL import Image
         im = Image.open(io.BytesIO(base64.b64decode(b64)))

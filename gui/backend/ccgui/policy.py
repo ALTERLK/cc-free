@@ -4190,8 +4190,8 @@ def mcp_label(tool, ctx=None):
     return "%s · %s" % (sname, _c.tool_label(name))
 
 
-COMPUTER_LOOK = ("screenshot", "zoom", "list_windows", "wait")
-COMPUTER_ACT = ("click", "move", "drag", "scroll", "type", "key", "open_application")
+COMPUTER_LOOK = ("screenshot", "zoom", "list_windows", "wait", "ui_elements", "read_text")      # (macOS: the last two)
+COMPUTER_ACT = ("click", "move", "drag", "scroll", "type", "key", "open_application", "press", "set_value")
 
 
 def _num(v):
@@ -4220,8 +4220,13 @@ def computer_detail(name, inp):
         return "「%s」" % (t[:40].replace("\n", "⏎") + ("…" if len(t) > 40 else ""))
     if name == "key":
         return str(inp.get("keys") or "")[:40]
-    if name == "open_application":
+    if name in ("open_application", "ui_elements"):
         return str(inp.get("app") or "")[:40]
+    if name == "press":
+        return "%s 的 %s" % (str(inp.get("app") or "")[:30], str(inp.get("id") or "")[:20])
+    if name == "set_value":
+        t = inp.get("text") if isinstance(inp.get("text"), str) else ""
+        return "%s：「%s」" % (str(inp.get("app") or "")[:30], t[:40].replace("\n", "⏎") + ("…" if len(t) > 40 else ""))
     if name == "request_access":
         apps = inp.get("apps") if isinstance(inp.get("apps"), list) else [inp.get("apps")]
         return "、".join(str(a)[:30] for a in apps[:10] if a)

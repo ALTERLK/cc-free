@@ -374,12 +374,13 @@
         return h("div", { class: "prov" },
           h("div", { class: "prov-h" }, CF.iconEl("monitor"), h("span", { class: "prov-n", text: c.name }),
             h("span", { class: "chip " + (c.ready ? "ok" : "warn"), text: c.ready ? "可用" : (c.why ? c.why.split("（")[0] : "这台电脑上用不了") }), h("span", { class: "chip", text: "默认关闭" })),
-          c.why ? note(c.why + "。以后移植到 Mac 需要在「系统设置 → 隐私与安全性」里给「辅助功能」和「屏幕录制」权限。", "warn") : null,
+          c.why ? note(c.why + "。", "warn") : null,
+          ...(c.notes ? c.notes.map((t) => note(t)) : [
           note("让助手看屏幕、用鼠标和键盘操作别的应用（cc-free 自己的小服务器，只在本机运行）。在输入框的「+」里按对话打开，每次打开都会先问你。"),
           note("安全：点击、打字和按键只进你在卡片上授权过的应用；终端、注册表编辑器、任务管理器和 cc-free 自己的窗口永远不能授权；"
             + "标准的密码框里不会打字。「自动」模式下截图和授权过的操作直接执行，「手动」模式每一步都问。"),
           note("停止：屏幕顶部有红条时就在操控中。按 Ctrl+Alt+Q，或把鼠标推到屏幕左上角，会立刻停下并在这个对话里关掉电脑操控。"),
-          note("截图会发给看图模型（设置 → 模型），所以操控期间别在屏幕上留敏感内容。"));
+          note("截图会发给看图模型（设置 → 模型），所以操控期间别在屏幕上留敏感内容。")]));
       }
       const t = cnTest[c.id];
       const chips = [h("span", { class: "chip " + (c.has_token ? "ok" : "warn"), text: c.has_token ? "已填令牌" : "还没填令牌" })];

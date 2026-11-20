@@ -140,7 +140,8 @@ class E2E(unittest.TestCase):
         cfg = Config(root=ROOT, work_dir=cls.stack.work, profiles_file=cls.stack.profiles_file, manage_gateway=False, init_timeout=90,
                      memory_helper=False, auto_judge=False, experience=False,
                      engine_tmp=cls.tmp, connector_urls={"github": cls.mcp.url},
-                     computer_args=["--fake-desktop", cls.desk_spec, "--fake-log", cls.desk_log],
+                     computer_args=[("--fake-mac" if sys.platform == "darwin" else "--fake-desktop"), cls.desk_spec,
+                                    "--fake-log", cls.desk_log],
                      engine_env={"CC_FREE_ENV": cls.stack.env_file, "CC_FREE_HOME": cls.stack.home,
                                  "GIT_CEILING_DIRECTORIES": os.path.dirname(cls.stack.work)})
         cls.manager = SessionManager(cfg)
@@ -947,7 +948,65 @@ class E2E(unittest.TestCase):
         self.assertIn(("compact", "boundary"), vt)
         self.assertTrue([e for e in view["events"] if e["type"] == "user" and e.get("command") and e["text"].startswith("/context")])
 
-    @unittest.skipUnless(sys.platform == "win32", "computer control is Windows only (macOS: 暂不支持)")
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS computer control")
+    def test_8i_mac_computer_control(self):
+        """G9 on macOS through the real engine, on a FAKE helper: granting is a card even in 自动; then the accessibility
+        tree (ui_elements / press / set_value) and clicks reach only the granted app, never the terminal; the screenshot
+        holds only granted windows and goes to the vision model; the helper's own stop (menu bar / ⌃⌥Q) switches computer
+        control off in the conversation."""
+        desk = {"screen": [1512, 982], "windows": [
+            {"wid": 11, "pid": 501, "bundle": "com.apple.TextEdit", "name": "文本编辑", "title": "未命名",
+             "rect": [100, 80, 900, 700], "foreground": True},
+            {"wid": 12, "pid": 502, "bundle": "com.apple.Terminal", "name": "终端", "title": "zsh", "rect": [950, 100, 1500, 600]}],
+            "tree": {"501": {"window": "未命名", "elements": [
+                {"id": "0", "role": "TextArea", "value": "", "rect": [110, 120, 890, 690]},
+                {"id": "1.2", "role": "Button", "title": "保存", "pressable": True, "rect": [800, 90, 860, 110]}]}}}
+        with open(self.desk_spec, "w", encoding="utf-8") as f:
+            json.dump(desk, f)
+        open(self.desk_log, "w").close()
+        proj = self.project("g9mac")
+        sid, sse = self.session(proj, mode="auto")
+        self.assertNotIn("computer", self.api.get("/api/sessions/" + sid)[1]["connectors"], "never on by default")
+        st, js = self.api.post("/api/sessions/%s/connectors" % sid, {"connectors": ["computer"]})
+        self.assertEqual((st, js.get("connectors"), js.get("errors")), (200, ["computer"], {}), js)
+        self.stack.fake.reset()
+        script = ('[[seq: tool:mcp__computer__click|{"x": 300, "y": 300} ;; '
+                  'tool:mcp__computer__request_access|{"apps": ["文本编辑", "终端"], "reason": "write a line"} ;; '
+                  'tool:mcp__computer__ui_elements|{"app": "textedit"} ;; '
+                  'tool:mcp__computer__set_value|{"app": "textedit", "id": "0", "text": "hello"} ;; '
+                  'tool:mcp__computer__press|{"app": "textedit", "id": "1.2"} ;; '
+                  'tool:mcp__computer__click|{"x": 1000, "y": 300} ;; tool:mcp__computer__screenshot|{} ;; say: done]] write hello')
+        events, asks, done = self.turn(sid, sse, script)
+        self.assertTrue(done["ok"], done)
+        self.assertEqual([a["tool"] for a in asks], ["mcp__computer__request_access"], "only the grant is asked in 自动")
+        res = self.results(events)
+        self.assertEqual([r["ok"] for r in res], [False, True, True, True, True, False, True], [r["out"]["text"][:80] for r in res])
+        self.assertIn("还没获得授权", res[0]["out"]["text"])
+        self.assertIn("terminal（终端：不能授权）", res[1]["out"]["text"])
+        self.assertIn("保存", res[2]["out"]["text"])
+        self.assertIn("终端", res[5]["out"]["text"])
+        self.assertTrue(res[6]["out"]["images"][0].startswith("data:image/jpeg;base64,"), "a thumbnail for the page")
+        with open(self.desk_log, encoding="utf-8") as f:
+            calls = [json.loads(x) for x in f.read().splitlines()]
+        acted = [(c["cmd"], c.get("id"), c.get("value")) for c in calls if c["cmd"] in ("click", "type", "key", "ax_press", "ax_set")]
+        self.assertEqual(acted, [("ax_set", "0", "hello"), ("ax_press", "1.2", None)], "nothing reached the terminal")
+        self.assertEqual([c["wids"] for c in calls if c["cmd"] == "capture"], [[11]], "only TextEdit's window in the picture")
+        reqs = self.stack.fake.main_requests()
+        self.assertEqual(reqs[-1]["model"], "mock-v", "the round after the screenshot went to the vision model")
+        # the helper's stop (the user pressed 停止 in the menu bar): switched off in the conversation
+        st, js = self.api.post("/api/sessions/%s/connectors" % sid, {"connectors": []})
+        with open(self.desk_spec, "w", encoding="utf-8") as f:
+            json.dump(dict(desk, stopped="点了菜单栏里的「停止电脑操控」"), f)
+        st, js = self.api.post("/api/sessions/%s/connectors" % sid, {"connectors": ["computer"]})
+        self.assertEqual(js.get("connectors"), ["computer"])
+        events, asks, done = self.turn(sid, sse, '[[seq: tool:mcp__computer__list_windows|{} ;; say: ok]] look')
+        r = self.results(events)[0]
+        self.assertFalse(r["ok"])
+        self.assertIn("[cc-free:computer-stopped]", r["out"]["text"])
+        sse.read_until(lambda e: e["type"] == "connectors" and e["connectors"] == [], 30)
+        sse.read_until(lambda e: e["type"] == "notice" and "电脑操控已停止" in e.get("text", ""), 30)
+
+    @unittest.skipUnless(sys.platform == "win32", "the Windows computer control (macOS: test_8i_mac_computer_control)")
     def test_8i_computer_control(self):
         """G9 through the real engine: off until a conversation switches it on; the engine runs cc-free's own server over
         stdio (fake desktop); granting apps is a card even in 自动, then clicks / typing reach only that app; the screenshot
