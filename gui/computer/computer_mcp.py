@@ -104,7 +104,7 @@ INSTRUCTIONS_MAC = """cc-free computer control on macOS: you can see the user's 
   快捷指令 are never approved: use your own tools for commands.
 - Prefer the accessibility tree: ui_elements(app) lists the window's buttons, fields, menus and texts with ids. press(app,
   id) presses a button / checkbox / menu item without moving the mouse; set_value(app, id, text) fills a text field
-  directly. This is more exact than clicking pixels and the user can keep working meanwhile. Fall back to screenshot +
+  or area marked "editable" directly (empty ones are listed too). This is more exact than clicking pixels and the user can keep working meanwhile. Fall back to screenshot +
   click when an element is missing from the tree (web pages and some custom apps).
 - read_text reads the text on screen (or a part of it) on the Mac itself - cheaper than zooming into a screenshot.
 - Coordinates are pixels of the LAST screenshot (top-left is 0,0). After an action, check what happened before the next
