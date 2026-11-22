@@ -230,19 +230,70 @@ class StopAndPermissions(unittest.TestCase):
         self.assertIn(M.STOP_MARK, text(c.call("list_windows", {})))
         self.assertEqual(h.stopped, "鼠标被推到了屏幕左上角")
 
-    def test_missing_permissions_are_explained_and_asked_once(self):
+    def test_missing_permissions_are_asked_one_at_a_time(self):
         spec = dict(SPEC, perms={"accessibility": False, "screen": False})
         c, h = comp(spec)
+        asks = lambda: [x.get("which") for x in h.calls if x["cmd"] == "ask_perms"]
         self.assertFalse(c.call("list_windows", {}).get("isError"), "the list works without them")
         c.call("request_access", {"apps": ["textedit"], "reason": "x"})
-        r = c.call("screenshot", {})
-        self.assertIn("屏幕录制", text(r))
-        self.assertIn("系统设置", text(r))
         r = c.call("click", {"x": 200, "y": 200})
         self.assertIn("辅助功能", text(r))
-        self.assertEqual(len([x for x in h.calls if x["cmd"] == "ask_perms"]), 1, "macOS's own prompt once, not every call")
+        self.assertIn("系统设置", text(r))
+        self.assertEqual(asks(), ["accessibility"], "one macOS prompt, never two at once")
+        r = c.call("screenshot", {})
+        self.assertIn("辅助功能", text(r), "while 辅助功能 is still off, nothing else is asked for")
+        self.assertNotIn("屏幕与系统录音", text(r))
+        c.call("click", {"x": 200, "y": 200})
+        self.assertEqual(asks(), ["accessibility"], "and the same prompt is not shown again")
+        # the user switches 辅助功能 on: now (and only now) 屏幕录制 is asked for
+        h.spec["perms"]["accessibility"] = True
+        c._perms = (0.0, None)
+        r = c.call("screenshot", {})
+        self.assertIn("屏幕与系统录音", text(r))
+        self.assertEqual(asks(), ["accessibility", "screen"])
         self.assertEqual(acts(h), [])
+        # 屏幕录制 switched on: the running helper only sees it once restarted, which happens on the next try
+        h.spec["granted_on_restart"] = {"screen": True}
+        c._perms, c._relaunched = (0.0, None), 0.0
+        r = c.call("screenshot", {})
+        self.assertFalse(r.get("isError"), text(r))
+        self.assertIn("restart", [x["cmd"] for x in h.calls])
+        self.assertEqual(asks(), ["accessibility", "screen"])
 
+    def test_macos_quitting_the_helper_for_the_screen_grant_is_not_a_stop(self):
+        spec = dict(SPEC, perms={"screen": False})
+        c, h = comp(spec)
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        self.assertIn("屏幕与系统录音", text(c.call("screenshot", {})))
+        # the user switches 屏幕录制 on: macOS quits the running helper
+        h.spec["gone"] = True
+        h.spec["granted_on_restart"] = {"screen": True}
+        r = c.call("screenshot", {})
+        self.assertFalse(r.get("isError"), text(r))
+        self.assertIsNone(c.stopped)
+        self.assertEqual([x["cmd"] for x in h.calls].count("restart"), 1)
+        # only that once: a helper gone at any other time still stops computer control
+        h.spec["gone"] = True
+        self.assertIn(M.STOP_MARK, text(c.call("screenshot", {})))
+        self.assertEqual([x["cmd"] for x in h.calls].count("restart"), 1)
+
+    def test_a_helper_gone_without_a_screen_ask_stops(self):
+        c, h = comp()
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        h.spec["gone"] = True
+        self.assertIn(M.STOP_MARK, text(c.call("screenshot", {})))
+        self.assertNotIn("restart", [x["cmd"] for x in h.calls])
+
+    def test_both_missing_and_a_look_first_asks_only_for_the_screen(self):
+        spec = dict(SPEC, perms={"accessibility": False, "screen": False})
+        c, h = comp(spec)
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        r = c.call("screenshot", {})
+        self.assertIn("屏幕与系统录音", text(r))
+        self.assertEqual([x.get("which") for x in h.calls if x["cmd"] == "ask_perms"], ["screen"])
+        r = c.call("click", {"x": 200, "y": 200})
+        self.assertIn("屏幕录制", text(r), "辅助功能 waits until 屏幕录制 is on")
+        self.assertEqual([x.get("which") for x in h.calls if x["cmd"] == "ask_perms"], ["screen"])
 
 class Mcp(unittest.TestCase):
     """computer_mcp.py --fake-mac: the same stdio protocol the engine speaks, with the Mac tool list."""

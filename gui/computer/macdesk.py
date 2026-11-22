@@ -192,6 +192,17 @@ class MacHelper:
             time.sleep(0.2)
         raise HelperError("电脑操控助手没有启动起来")
 
+    def restart(self, wait=5.0):
+        """Quit and start again: macOS tells a running app about a new 屏幕录制 grant only once it starts anew."""
+        try:
+            self._call({"cmd": "quit"}, timeout=3)
+        except (OSError, HelperError):
+            pass
+        end = time.time() + wait
+        while time.time() < end and self.alive():
+            time.sleep(0.2)
+        self.start()
+
     def call(self, cmd, **kw):
         kw["cmd"] = cmd
         r = self._call(kw)
@@ -219,6 +230,12 @@ class FakeMacHelper:
 
     def start(self):
         pass
+
+    def restart(self):
+        """Tests: spec "granted_on_restart" {"screen": true} is what the user switched on meanwhile."""
+        self.calls.append({"cmd": "restart"})
+        self.spec.pop("gone", None)
+        self.spec["perms"] = dict(self.spec.get("perms", {}), **self.spec.get("granted_on_restart", {}))
 
     def call(self, cmd, **kw):
         self.calls.append(dict(kw, cmd=cmd))
@@ -257,6 +274,8 @@ class FakeMacHelper:
         if cmd in ("move", "click"):
             self.cur = [kw.get("x", 0), kw.get("y", 0)]
         if cmd == "status":
+            if sp.get("gone"):                                  # tests: the helper app was quit
+                raise ConnectionRefusedError("helper gone")
             return {"stopped": self.stopped}
         if cmd == "stop":
             self.stopped = self.stopped or kw.get("why")
@@ -271,6 +290,7 @@ class MacDesktop:
     def __init__(self, helper):
         self.h = helper
         self._size = None
+        self._bar = None
 
     # -- looking
     def size(self):
@@ -366,7 +386,20 @@ class MacDesktop:
     def activate(self, pid):
         self.h.call("activate", pid=int(pid))
 
+    def ask_perm(self, which):
+        """macOS's own prompt for ONE permission ("accessibility" / "screen") of the helper app."""
+        self.h.call("ask_perms", which=which)
+
+    def relaunch(self):
+        """Start the helper anew (a new 屏幕录制 grant shows only then) and put its red bar back."""
+        restart = getattr(self.h, "restart", None)
+        if restart:
+            restart()
+            if self._bar:
+                self.overlay(*self._bar)
+
     def overlay(self, on=True, text=None):
+        self._bar = (True, text) if on else None
         kw = {"on": bool(on)}
         if text:
             kw["text"] = text
