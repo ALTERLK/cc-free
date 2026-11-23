@@ -243,7 +243,10 @@ class Pages(unittest.TestCase):
         pg.bye("pageaaaaaaaa")
         self.assertEqual(pg.live(), 1)
         now[0] += 61                                    # silent for longer than `stale`: gone
-        self.assertEqual(pg.status(), {"live": 0, "ever": True, "t": now[0]})
+        self.assertEqual(pg.status(), {"live": 0, "ever": True, "t": now[0], "hits": 0, "denied": 0})
+        pg.hit()
+        pg.hit(denied=True)
+        self.assertEqual((pg.status()["hits"], pg.status()["denied"]), (2, 1), "what reached the backend, for the log")
 
     def test_many_ids_are_capped(self):
         from ccgui.server import Pages as P

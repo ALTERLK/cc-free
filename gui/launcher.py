@@ -388,7 +388,7 @@ def stop_backend(paths, pid, proc=None, timeout=STOP_TIMEOUT):
 
 
 def read_pages(paths):
-    """macOS: {live, ever} from the backend's pages file ({} while there is none yet)."""
+    """macOS: {live, ever, hits, denied} from the backend's pages file ({} while there is none yet)."""
     d = _read_json(paths.pages_file)
     return d if isinstance(d.get("live"), int) else {}
 
@@ -501,6 +501,19 @@ def primary(paths, browser, backend_args, notify, grace=WINDOW_GRACE):
         notify("打不开 cc-free 窗口：%s" % e)
         return 1
     outcome = watch(paths, lambda: proc.poll() is None, bproc, grace)
+    if outcome == "no_window" and not WINDOWS:
+        # macOS: the first real start (a new Chrome profile) once ended here although Chrome was up - and it could not
+        # be made to happen again. So say what the backend saw, open the window once more and give it another while.
+        d = read_pages(paths)
+        log(paths, "no page in %.0f s (requests to the backend: %s, refused for the cookie: %s, browser %s); "
+                   "opening the window once more" % (grace, d.get("hits", "?"), d.get("denied", "?"),
+                                                     "running" if bproc.poll() is None or browser_pid(paths.profile)
+                                                     else "gone"))
+        try:
+            bproc = open_window(browser, paths, "http://127.0.0.1:%d/?token=%s" % (st["port"], token))
+            outcome = watch(paths, lambda: proc.poll() is None, bproc, grace)
+        except OSError as e:
+            log(paths, "could not open the window again: %s" % e)
     if outcome == "backend_exit":
         log(paths, "backend ended by itself (exit code %s)" % proc.poll())
         if not WINDOWS:
