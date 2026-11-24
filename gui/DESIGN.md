@@ -1163,7 +1163,7 @@ esults\g10_deepseek.json`）
 不照搬 Windows 那套"整屏截图、按像素点"，而是用 macOS 自己的能力。所有规则仍然只在 Python 这一层：`computer_mcp.MacComputer` 继承 Windows 版的 `Computer`。
 
 **小助手「cc-free 电脑操控」**（`gui/computer/mac/main.swift`）
-- 在用户自己的 Mac 上编译：`gui/computer/mac/build.sh` 只用 `swiftc` 和系统框架，不下载任何东西。产物是 `gui/computer/mac/build/cc-free Computer.app`（不进 git），Bundle ID 是 `com.ccfree.computer`，用临时签名。
+- 在用户自己的 Mac 上编译：`gui/computer/mac/build.sh` 只用 `swiftc` 和系统框架，不下载任何东西。产物是 `gui/computer/mac/build.noindex/cc-free Computer.app`（不进 git），Bundle ID 是 `com.ccfree.computer`，用临时签名。
 - 后端启动时在后台检查一次：源码改了才重新编译。重新编译会让 macOS 要求重新授权，所以源码没变就不重编。
 - 重新编译后，旧的授权记录对新程序无效，但在系统设置里仍显示为"开"，还会挡住 macOS 再次询问（实测踩到）。所以 build.sh 替换旧版本后，会用 `tccutil reset` 清掉 `com.ccfree.computer` 的辅助功能和屏幕录制记录。只清这一个 Bundle ID，而且只撤销，不授予。
 - 权限一次只要一项（实测踩到：两个系统提示同时弹出，用户开了一项，另一项就丢了）。`ask_perms` 带 `which` 参数，一次只弹一个提示；`MacComputer.need` 记着正在等的那一项，它没开好之前，不弹下一项，回给模型的话也只提这一项。

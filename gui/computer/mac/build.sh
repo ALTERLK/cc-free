@@ -1,13 +1,14 @@
 #!/bin/sh
 # Build the cc-free computer-control helper (macOS) from main.swift with the Xcode command line tools: swiftc and the
-# system frameworks only, nothing is downloaded. Output: gui/computer/mac/build/cc-free Computer.app (not in git),
+# system frameworks only, nothing is downloaded. Output: gui/computer/mac/build.noindex/cc-free Computer.app (not in git;
+# ".noindex" keeps Spotlight - and so the Launchpad / Apps list - from showing this helper as an app to open),
 # signed ad hoc as com.ccfree.computer. The stamp file records the sources' hash: unchanged sources are not rebuilt,
 # because macOS ties the 辅助功能 / 屏幕录制 permissions to this exact build (a rebuild asks for them again).
 # When a build replaces an older one, the old build's permission records are removed (tccutil, this bundle id only):
 # they no longer work for the new build, yet they stay switched on in System Settings and keep macOS from asking.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="$HERE/build"
+OUT="$HERE/build.noindex"
 APP="$OUT/cc-free Computer.app"
 HASH="$(cat "$HERE/main.swift" "$HERE/Info.plist" | shasum -a 256 | cut -c1-64)"
 if [ -x "$APP/Contents/MacOS/ccfree-computer" ] && [ "$(cat "$OUT/stamp" 2>/dev/null)" = "$HASH" ] && [ "${1:-}" != "--force" ]; then

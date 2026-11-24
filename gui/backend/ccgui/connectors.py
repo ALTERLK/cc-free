@@ -18,7 +18,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN_HEADER = os.path.normpath(os.path.join(HERE, "..", "token_header.py"))
-MAC_HELPER = os.path.normpath(os.path.join(HERE, "..", "..", "computer", "mac", "build", "cc-free Computer.app",
+MAC_HELPER = os.path.normpath(os.path.join(HERE, "..", "..", "computer", "mac", "build.noindex", "cc-free Computer.app",
                                            "Contents", "MacOS", "ccfree-computer"))
 
 
