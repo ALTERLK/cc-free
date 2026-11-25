@@ -954,7 +954,7 @@ def main(argv=None):
     elif sys.platform == "darwin":
         helper = macdesk.MacHelper(a.mac_dir or os.path.join(os.path.expanduser("~"), ".cc-free", "gui", "computer"))
         helper.start()
-        desk = macdesk.MacDesktop(helper)
+        desk = macdesk.MacDesktop(helper, keyboard=macdesk.InputSources())
         comp = MacComputer(desk, a.max_width)
         if not a.no_overlay:
             desk.overlay(True)

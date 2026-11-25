@@ -6,10 +6,13 @@
                  move, drag, scroll, type_text, key, focused_is_password, launch), in screen POINTS (what macOS events
                  use), plus what only a Mac can do: capture only some windows, read the accessibility tree, press / set
                  an element without the mouse, recognise text on the Mac itself
+    InputSources the keyboard input source of the app in front (Pinyin / ABC ...), switched from THIS process for the
+                 moment keys are typed (see the class for why not in the helper)
     FakeMacHelper  tests: the helper's answers from a JSON spec, every action recorded; nothing real is touched
 
 Standard library only. Rules (who may be driven, secret windows, password boxes) live in computer_mcp.MacComputer."""
 import base64
+import contextlib
 import json
 import os
 import re
@@ -283,14 +286,130 @@ class FakeMacHelper:
 
 
 # ---- the desktop ------------------------------------------------------------------------------------------------------
+class InputSources:
+    """The keyboard input source of the app in front, put on a plain ASCII layout for the moment keys are typed.
+
+    An input method (Pinyin, Japanese, Korean ...) catches synthetic key events and keeps them in its composition
+    buffer, so typed text never reaches the app. While keys go in, the app in front is switched to one of the user's own
+    enabled ASCII layouts (ABC, U.S. ...) and its input source is put back right after; nothing is enabled or changed
+    in the user's settings, and with no such layout enabled the keys go through as they are.
+
+    Why here and not in the helper: with 「自动切换到文稿的输入法」 on (macOS keeps an input source per app / document),
+    an app such as the helper reads and switches ITS OWN input source, not the one of the app in front - the first real
+    run typed into TextEdit under Pinyin and nothing arrived. A plain process like this one (no app of its own) sees and
+    switches the source of the app in front. Text Input Sources (Carbon) through ctypes; no permission is needed."""
+
+    UTF8 = 0x08000100
+
+    def __init__(self):
+        self.ok = False
+        try:
+            import ctypes
+            self.c = ctypes
+            cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+            hi = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+        except (OSError, ImportError):
+            return
+        vp, b = ctypes.c_void_p, ctypes.c_bool
+        for f, res, args in (("CFRelease", None, [vp]), ("CFArrayGetCount", ctypes.c_long, [vp]),
+                             ("CFArrayGetValueAtIndex", vp, [vp, ctypes.c_long]), ("CFBooleanGetValue", b, [vp]),
+                             ("CFStringGetCString", b, [vp, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]),
+                             ("CFGetTypeID", ctypes.c_ulong, [vp]), ("CFStringGetTypeID", ctypes.c_ulong, []),
+                             ("CFBooleanGetTypeID", ctypes.c_ulong, [])):
+            fn = getattr(cf, f)
+            fn.restype, fn.argtypes = res, args
+        for f, res, args in (("TISCopyCurrentKeyboardInputSource", vp, []),
+                             ("TISCopyCurrentASCIICapableKeyboardLayoutInputSource", vp, []),
+                             ("TISCreateInputSourceList", vp, [vp, b]), ("TISGetInputSourceProperty", vp, [vp, vp]),
+                             ("TISSelectInputSource", ctypes.c_int32, [vp])):
+            fn = getattr(hi, f)
+            fn.restype, fn.argtypes = res, args
+        self.cf, self.hi = cf, hi
+        try:
+            self.k = {n: vp.in_dll(hi, n).value for n in (
+                "kTISPropertyInputSourceID", "kTISPropertyInputSourceType", "kTISPropertyInputSourceIsASCIICapable",
+                "kTISPropertyInputSourceIsSelectCapable", "kTISTypeKeyboardLayout")}
+        except ValueError:
+            return
+        self.ok = all(self.k.values())
+
+    def _str(self, ref):
+        if not ref or self.cf.CFGetTypeID(ref) != self.cf.CFStringGetTypeID():
+            return ""
+        buf = self.c.create_string_buffer(512)
+        return buf.value.decode("utf-8", "replace") if self.cf.CFStringGetCString(ref, buf, 512, self.UTF8) else ""
+
+    def _prop(self, src, name):
+        return self.hi.TISGetInputSourceProperty(src, self.k[name])
+
+    def _flag(self, src, name):
+        v = self._prop(src, name)
+        return bool(v) and self.cf.CFGetTypeID(v) == self.cf.CFBooleanGetTypeID() and bool(self.cf.CFBooleanGetValue(v))
+
+    def source_id(self, src):
+        return self._str(self._prop(src, "kTISPropertyInputSourceID"))
+
+    def is_plain(self, src):
+        return (self._str(self._prop(src, "kTISPropertyInputSourceType")) == self._str(self.k["kTISTypeKeyboardLayout"])
+                and self._flag(src, "kTISPropertyInputSourceIsASCIICapable"))
+
+    def current_id(self):
+        if not self.ok:
+            return ""
+        cur = self.hi.TISCopyCurrentKeyboardInputSource()
+        try:
+            return self.source_id(cur) if cur else ""
+        finally:
+            if cur:
+                self.cf.CFRelease(cur)
+
+    @contextlib.contextmanager
+    def plain(self):
+        """Keys typed inside go in on an enabled ASCII layout; the source in front before is put back after."""
+        held = []
+        try:
+            cur = self.hi.TISCopyCurrentKeyboardInputSource() if self.ok else None
+            if cur:
+                held.append(cur)
+            target = None
+            if cur and not self.is_plain(cur):
+                lst = self.hi.TISCreateInputSourceList(None, False)          # the enabled ones
+                if lst:
+                    held.append(lst)
+                    plain = [s for s in (self.cf.CFArrayGetValueAtIndex(lst, i) for i in range(self.cf.CFArrayGetCount(lst)))
+                             if self.is_plain(s) and self._flag(s, "kTISPropertyInputSourceIsSelectCapable")]
+                    pref = self.hi.TISCopyCurrentASCIICapableKeyboardLayoutInputSource()
+                    if pref:
+                        held.append(pref)
+                        pid = self.source_id(pref)
+                        plain.sort(key=lambda s: self.source_id(s) != pid)
+                    target = plain[0] if plain else None
+            if target is not None and self.hi.TISSelectInputSource(target) == 0:
+                time.sleep(0.05)                                 # the switch reaches the app in front asynchronously
+                try:
+                    yield
+                finally:
+                    time.sleep(0.06)
+                    self.hi.TISSelectInputSource(cur)
+            else:
+                yield
+        finally:
+            for r in held:
+                self.cf.CFRelease(r)
+
+
 class MacDesktop:
     """Screen points, the main display only. Every window row: {app, name, bundle, title, rect [l,t,r,b], foreground,
     pid, wid}."""
 
-    def __init__(self, helper):
+    def __init__(self, helper, keyboard=None):
         self.h = helper
+        self.kb = keyboard            # InputSources (the real Mac) or a test double; None: keys go in as they are
         self._size = None
         self._bar = None
+
+    def _plain_keys(self):
+        return self.kb.plain() if self.kb is not None else contextlib.nullcontext()
 
     # -- looking
     def size(self):
@@ -362,10 +481,15 @@ class MacDesktop:
         self.h.call("scroll", x=x, y=y, dx=dx, dy=dy)
 
     def type_text(self, text):
-        self.h.call("type", text=text)
+        with self._plain_keys():
+            self.h.call("type", text=text)
 
     def key_code(self, code, mods):
-        self.h.call("key", code=int(code), mods=list(mods))
+        if "cmd" in mods or "ctrl" in mods:                     # shortcuts pass input methods untouched
+            self.h.call("key", code=int(code), mods=list(mods))
+            return
+        with self._plain_keys():
+            self.h.call("key", code=int(code), mods=list(mods))
 
     def press(self, pid, eid):
         return self.h.call("ax_press", pid=int(pid), id=str(eid))
