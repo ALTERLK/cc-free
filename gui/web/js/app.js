@@ -155,7 +155,7 @@
   /* DESIGN 9v: ✨ = a cheap model rewrites the draft with the conversation, the project's files and the memory; the result
    * goes back into the box for the user to check (撤销 puts the draft back). Ctrl+Shift+E does the same. */
   const btnEnh = h("button", { class: "pill enh", type: "button", "aria-label": "优化这条消息", hidden: true,
-    title: "优化这条消息：按对话、项目文件和记忆把它写得更具体（Ctrl+Shift+E，用记忆助手的模型，约几千 token）" }, CF.iconEl("sparkle"));
+    title: CF.os("优化这条消息：按对话、项目文件和记忆把它写得更具体（Ctrl+Shift+E，用记忆助手的模型，约几千 token）") }, CF.iconEl("sparkle"));
   const enhBar = h("div", { class: "banner enh-bar", hidden: true, role: "status" }, CF.iconEl("sparkle"), h("span", { class: "bt" }),
     h("button", { class: "b-act", type: "button", text: "撤销" }));
   const banner = h("div", { class: "banner", hidden: true }, CF.iconEl("warn"), h("span"));
@@ -831,7 +831,7 @@
       const isOn = c.ready && on.includes(c.id);
       if (c.local) {                                   // G9: computer control
         items.push({ t: c.name, icon: "monitor", chk: isOn, disabled: !c.ready,
-          d: !c.ready ? (c.why || "这台电脑上用不了") : isOn ? "已打开 · 只在你授权的应用里点击和打字 · " + (c.stop || "Ctrl+Alt+Q") + " 停止" : "已关闭 · 让助手看屏幕、点击和打字",
+          d: !c.ready ? (c.why || "这台电脑上用不了") : isOn ? "已打开 · 只在你授权的应用里点击和打字 · " + (c.stop || CF.os("Ctrl+Alt+Q")) + " 停止" : "已关闭 · 让助手看屏幕、点击和打字",
           on: () => toggleConn(c) });
         return;
       }
@@ -1143,7 +1143,7 @@
     input.focus({ preventScroll: true });
   });
   input.addEventListener("keydown", (e) => {
-    if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === "E" || e.key === "e")) { e.preventDefault(); enhance(); }
+    if ((e.ctrlKey || (CF.MAC && e.metaKey)) && e.shiftKey && !e.altKey && (e.key === "E" || e.key === "e")) { e.preventDefault(); enhance(); }
   });
   btnJump.addEventListener("click", () => { const ls = act(); if (ls) { ls.thread.scrollBottom(); renderComposer(); } });
   skipBar.querySelector(".b-act").addEventListener("click", (e) => pickMode(e.currentTarget.dataset.back || "default"));
@@ -2253,6 +2253,11 @@
   $("btnExport").addEventListener("click", () => { const ls = act(); if (ls) exportConv(ls.id); });
   $("title").addEventListener("click", () => { const ls = act(); if (ls) renameDialog(ls.id, ls.title); });         // G10
 
+  /* macOS: the page's own tooltips and placeholders say ⌘K / ⌘B (the shortcuts take Ctrl or ⌘) */
+  if (CF.MAC) document.querySelectorAll("[title], [placeholder]").forEach((el) => {
+    if (el.title) el.title = CF.os(el.title);
+    if (el.placeholder) el.placeholder = CF.os(el.placeholder);
+  });
   document.addEventListener("keydown", (e) => {
     if (CF.dialogOpen()) return;                                         // a dialog owns the keyboard while it is open
     if (popKey(e)) return;                                               // so does an open menu (digits, arrows, Esc)

@@ -1013,7 +1013,7 @@
       const mtc = CF.mcpTool(ev.tool || ev.name), grant = !!(mtc && mtc.computer && mtc.tool === "request_access");
       if (v && v.reason) card.append(h("div", { class: "ask-verdict " + level }, h("span", { class: "lv", text: grant ? "授权" : confirm ? "写操作" : LEVEL[level] || level }), h("span", { class: "vr", text: v.reason })));
       const notes = [];
-      if (grant) notes.push("允许后，它能在这些应用里点击、打字和按键，直到你关掉电脑操控；终端、注册表编辑器、任务管理器和 cc-free 自己的窗口永远不能授权。随时按 Ctrl+Alt+Q 停止");
+      if (grant) notes.push(CF.os("允许后，它能在这些应用里点击、打字和按键，直到你关掉电脑操控；终端、注册表编辑器、任务管理器和 cc-free 自己的窗口永远不能授权。随时按 Ctrl+Alt+Q 停止"));
       else if (confirm) notes.push("连接器的写操作每次都先问你，「自动」和「跳过权限确认」模式下也一样");
       else if (ev.unsure) notes.push("自动模式拿不准这一步，所以来问你");
       if (ev.note) notes.push(ev.note);

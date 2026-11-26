@@ -61,8 +61,8 @@
 
   /* A question with two buttons. The safe answer (cancel) has the focus, so a stray Enter never deletes anything. */
   CF.confirm = async function (o) {
-    const body = [h("p", { class: "modal-text", text: o.text || "" })];
-    if (o.detail) body.push(h("div", { class: "modal-detail", text: o.detail }));
+    const body = [h("p", { class: "modal-text", text: CF.os(o.text || "") })];
+    if (o.detail) body.push(h("div", { class: "modal-detail", text: CF.os(o.detail) }));
     const v = await CF.dialog({
       title: o.title || "确认", body,
       actions: [{ label: o.cancel || "取消", value: false }, { label: o.ok || "确定", value: true, kind: o.danger ? "danger" : "primary" }],
