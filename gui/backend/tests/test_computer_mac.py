@@ -182,6 +182,27 @@ class Rules(unittest.TestCase):
         c2.call("request_access", {"apps": ["textedit"], "reason": "x"})
         self.assertFalse(c2.call("type", {"text": "x"}).get("isError"))
 
+    def test_typed_text_is_read_back(self):
+        """After typing, the focused field is read back: text that is not there is reported, so a blank document is
+        not taken for done (the real model did that twice)."""
+        spec = json.loads(json.dumps(SPEC))
+        spec["tree"]["501"]["elements"][1]["editable"] = True              # the focused TextArea, value "hello"
+        c, _ = comp(spec)
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        self.assertNotIn("没打进去", text(c.call("type", {"text": "hello"})))
+        r = c.call("type", {"text": "你好 world"})
+        self.assertFalse(r.get("isError"))
+        self.assertIn("没打进去", text(r))
+        self.assertIn("只有「hello」", text(r))
+        spec["tree"]["501"]["elements"][1].pop("value")
+        c, _ = comp(spec)
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        self.assertIn("是空的", text(c.call("type", {"text": "x"})))
+        spec["tree"]["501"]["elements"][1]["value"] = "a" * 300 + "…"     # cut by the helper: not judged
+        c, _ = comp(spec)
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        self.assertNotIn("没打进去", text(c.call("type", {"text": "x"})))
+
     @unittest.skipUnless(sys.platform == "darwin", "macOS only")
     def test_input_sources_read_on_this_mac(self):
         kb = D.InputSources()                    # reads only: switching would change the user's keyboard
