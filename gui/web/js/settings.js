@@ -586,6 +586,153 @@
       ctx.quit();
     }
 
+    /* ---- the engine: versions side by side; a new one is installed next to the one in use, checked for free
+     * (real engine + fake model), and only then switched to by the user; the previous one stays for going back ---- */
+    let eg = null, egProblem = "", egLatest = null, egReport = null, egPoll = 0;
+    const EG_STEP = { start: "准备", install: "下载安装（约 400 MB）", baseline: "先检查现在的版本，作为对比基准", check: "检查新版本" };
+    const VERDICT = { pass: ["ok", "通过"], diffs: ["warn", "通过，有不同"], fail: ["bad", "没通过"] };
+    async function loadEngine() {
+      try { eg = await CF.api.get("/api/engine"); egProblem = ""; }
+      catch (e) { egProblem = e.message || "读取失败"; }
+      render(true);
+      const running = eg && eg.job && !eg.job.finished;
+      clearTimeout(egPoll);
+      if (running && dlg.el.isConnected) egPoll = setTimeout(loadEngine, 2500);
+      if (eg && eg.job && eg.job.finished && egReport && egReport.version === eg.job.version && !egReport.finished) showReport(eg.job.version);
+    }
+    dlg.done.then(() => clearTimeout(egPoll));
+    async function egLatestLoad(b) {
+      if (b) b.disabled = true;
+      egLatest = { busy: true };
+      render(true);
+      try { egLatest = await CF.api.get("/api/engine/latest"); }
+      catch (e) { egLatest = { error: e.message || "查询失败" }; }
+      render(true);
+    }
+    async function egPost(what, body, okText) {
+      try {
+        eg = await CF.api.post("/api/engine/" + what, body || {});
+        if (okText) CF.toast(okText);
+      } catch (e) { CF.toast(e.message || "失败"); }
+      loadEngine();
+    }
+    async function egUpgrade(v) {
+      const ok = await CF.confirm({
+        title: "升级到 " + v + "？",
+        text: "会从 npm 下载 Claude Code " + v + "（约 400 MB），装在 engines\\" + v + "，正在用的 " + (eg.active || "版本") + " 不受影响。"
+          + "装好后自动做兼容检查：真的新引擎配假模型，免费、离线，不花 API 费用，大约 15–40 分钟。",
+        detail: "检查期间会临时多开一些引擎进程，电脑可能慢一点；可以随时停止。检查完不会自动切换，由你决定。"
+          + (eg.installed.some((i) => i.active && !i.check) ? "现在的版本还没检查过，会先检查它一遍，当作对比基准（时间大约翻倍，只有第一次需要）。" : ""),
+        ok: "开始",
+      });
+      if (ok) egPost("upgrade", { version: v }, "开始下载安装 " + v);
+    }
+    async function egSwitch(i) {
+      const rb = i.previous;
+      const c = i.check || {};
+      const ok = await CF.confirm({
+        title: (rb ? "回到 " : "切换到 ") + i.version + "？",
+        text: (rb ? "" : c.summary ? "检查结果：" + c.summary + "。" : "")
+          + "切换后，新开的对话用 " + i.version + "；正开着的对话继续用原来的引擎，下次重启引擎时（重开、换模型、改压缩阈值等）换过去。",
+        detail: rb ? "" : "现在的 " + eg.active + " 会留着，随时可以一键回来。",
+        ok: rb ? "回到这个版本" : "切换",
+      });
+      if (!ok) return;
+      if (rb) egPost("rollback", {}, "已回到 " + i.version);
+      else egPost("switch", { version: i.version }, "已切换到 " + i.version + "，新开的对话会用它");
+    }
+    async function showReport(v) {
+      egReport = { version: v, busy: true };
+      render(true);
+      try { egReport = Object.assign({ version: v }, await CF.api.get("/api/engine/report?version=" + encodeURIComponent(v))); }
+      catch (e) { egReport = { version: v, error: e.message || "读不到报告" }; }
+      render(true);
+    }
+    function reportEl() {
+      const r = egReport;
+      if (!r) return null;
+      const close = btn("收起", () => { egReport = null; render(true); }, "ghost");
+      if (r.busy) return h("div", { class: "eg-rep" }, note("正在读取报告…"));
+      if (r.error) return h("div", { class: "eg-rep" }, note(r.error, "warn"), close);
+      const ICON = { ok: "✓", fail: "✗", running: "…", pending: "·", skipped: "–" };
+      const vd = VERDICT[r.verdict];
+      return h("div", { class: "eg-rep" },
+        h("div", { class: "eg-rep-h" }, h("b", { text: r.version + " 的检查报告" + (r.baseline ? "（对比 " + r.baseline + "）" : "") }), close),
+        r.summary ? h("p", { class: "eg-sum " + (vd ? vd[0] : ""), text: r.summary }) : null,
+        h("ul", { class: "eg-steps" }, (r.steps || []).map((s) => h("li", { class: "eg-" + s.status },
+          h("span", { class: "eg-i", text: ICON[s.status] || "·" }),
+          h("span", { class: "eg-l", text: s.label }),
+          s.secs != null ? h("span", { class: "eg-s", text: Math.round(s.secs) + " 秒" }) : null,
+          s.detail ? h("div", { class: "eg-d", text: s.detail }) : null))),
+        Object.keys(r.diffs || {}).length ? h("div", { class: "eg-diffs" },
+          h("div", { class: "set-t", text: "和现在的版本不同的地方" }),
+          Object.entries(r.diffs).map(([f, ds]) => h("details", {},
+            h("summary", { text: f + "（" + ds.length + " 处）" }),
+            h("pre", { class: "eg-pre", text: ds.join("\n") })))) : null,
+        note("详细日志在 engines\\checks\\" + r.version + "\\logs。检查不过的话，把这份报告给 Claude 看，照着改 cc-free 就能用上新版本。"));
+    }
+    function jobEl(j) {
+      if (!j) return null;
+      const p = j.progress || {};
+      const steps = p.steps || [];
+      const cur = p.current != null && steps[p.current] ? steps[p.current] : null;
+      const done = steps.filter((s) => s.status === "ok" || s.status === "fail").length;
+      if (!j.finished) {
+        const mins = Math.max(0, Math.round((Date.now() / 1000 - j.started) / 60));
+        return h("div", { class: "eg-job" },
+          h("div", { class: "eg-job-h" }, h("span", { class: "spin" }), h("b", { text: (j.kind === "check" ? "检查 " : "升级到 ") + j.version }),
+            h("span", { class: "set-d", text: "已 " + mins + " 分钟" })),
+          h("div", { text: EG_STEP[j.step] || j.step }),
+          steps.length && j.step !== "install" ? h("div", { class: "eg-bar" }, h("i", { style: "width:" + Math.round(100 * done / steps.length) + "%" })) : null,
+          cur ? h("div", { class: "set-d", text: (p.current + 1) + " / " + steps.length + " · " + cur.label }) : null,
+          h("div", { class: "set-actions" }, btn("停止", () => egPost("cancel", {}, "已停止"), "ghost danger-text")));
+      }
+      if (j.error) return h("div", { class: "eg-job" }, note((j.kind === "check" ? "检查 " : "升级到 ") + j.version + " 没有完成：" + j.error, "warn"));
+      return null;                                     // finished with a verdict: shown on the version's own row
+    }
+    function verRow(i) {
+      const c = i.check;
+      const vd = c && VERDICT[c.verdict];
+      const tag = i.active ? "正在用" : i.previous ? "上一个" : "";
+      const acts = [];
+      const busy = eg.job && !eg.job.finished;
+      if (!i.active && !busy && (i.previous || (c && c.verdict !== "fail"))) acts.push(btn(i.previous ? "回到这个版本…" : "切换到这个版本…", () => egSwitch(i), i.previous ? "ghost" : "primary"));
+      if (c) acts.push(btn("报告", () => showReport(i.version), "ghost"));
+      if (!busy && !i.legacy) acts.push(btn(c ? "重新检查" : "检查", () => egPost("check", { version: i.version }, "开始检查 " + i.version), "ghost"));
+      return h("div", { class: "eg-ver" },
+        h("div", { class: "eg-ver-l" },
+          h("code", { text: i.version }), tag ? h("span", { class: "state " + (i.active ? "ok" : "off"), text: tag }) : null,
+          h("span", { class: "set-d", text: c ? (vd ? vd[1] : c.verdict) + (c.finished ? " · " + CF.fullTime(c.finished * 1000) : "") : "还没检查过" })),
+        h("div", { class: "set-inline" }, acts));
+    }
+    function engineSec() {
+      if (egProblem) return sec("engine", "引擎（Claude Code）", note("读不到引擎信息：" + egProblem, "warn"), btn("重试", () => { egProblem = ""; loadEngine(); }));
+      if (!eg) return sec("engine", "引擎（Claude Code）", note("正在读取…"));
+      const busy = eg.job && !eg.job.finished;
+      const out = [note("引擎版本是锁定的，不会自己更新。升级时新版本先装在旁边，用假模型免费检查一遍，你确认后才切换；上一个版本会留着，随时能回去。")];
+      if (eg.legacy && eg.active) out.push(note("现在的引擎还在旧位置 app\\，cc-free 下次启动时会自动搬到 engines\\，搬好之后才能升级。如果重开后还是这样，说明当时有引擎在用它（比如终端里开着 cc-free.bat），关掉再重开 cc-free 就行。", "warn"));
+      if (!eg.npm) out.push(note("没找到 npm：要升级的话先安装 Node.js（nodejs.org），再重开 cc-free。", "warn"));
+      const L = egLatest;
+      const chk = btn(L && L.busy ? "正在查…" : "检查更新", () => egLatestLoad(chk), "ghost");
+      chk.disabled = !eg.npm || !!(L && L.busy);
+      let info = "去 npm 看看有没有新版本（免费，不用 key）";
+      if (L && L.error) info = "查不了：" + L.error;
+      else if (L && L.latest) info = L.newer && L.newer.length ? "npm 上最新是 " + L.latest + "，比现在的新 " + L.newer.length + " 个版本" : "已经是最新版本（" + L.latest + "）";
+      const log = h("a", { href: eg.changelog, target: "_blank", rel: "noopener noreferrer", text: "更新日志" });
+      out.push(row("现在用的版本", "", h("code", { text: "Claude Code " + (eg.active || "（没有安装）") })));
+      out.push(row("检查更新", info, h("div", { class: "set-inline" }, log, chk)));
+      if (L && L.latest && L.newer && L.newer.length && !busy && !(eg.legacy && eg.active) && !eg.installed.some((i) => i.version === L.latest)) {
+        out.push(h("div", { class: "set-actions" }, btn("升级到 " + L.latest + "…", () => egUpgrade(L.latest), "primary")));
+      }
+      out.push(jobEl(eg.job));
+      if (eg.installed.length) {
+        out.push(h("div", { class: "set-t rule-h", text: "装在这台电脑上的版本" }));
+        eg.installed.forEach((i) => out.push(verRow(i)));
+      }
+      out.push(reportEl());
+      return sec("engine", "引擎（Claude Code）", ...out);
+    }
+
     function build() {
       const st = ctx.state() || { profiles: [] };
       const ps = st.profiles || [];
@@ -628,10 +775,12 @@
         out.push(sec("gateway", "本地网关", note("没有配置本地网关，引擎直接连接你在启动器里设置的地址。")));
       }
 
+      out.push(engineSec());
+
       const eng = ctx.engine();
       out.push(sec("about", "关于",
         row("界面", "", h("code", { text: "cc-free GUI " + ((data && data.version) || st.version || "?") })),
-        row("引擎", eng ? "锁定版本，不会自动更新" : "锁定版本，不会自动更新；开始一个对话后这里会显示版本号", h("code", { text: "Claude Code" + (eng ? " " + eng : "") })),
+        row("引擎", "当前对话用的版本" + (eng ? "" : "（开始一个对话后显示）") + "；升级和回退在上面的「引擎」里", h("code", { text: "Claude Code" + (eng ? " " + eng : "") })),
         data ? row("配置目录", "对话记录、引擎设置都在这里", h("code", { class: "wrap", text: data.home })) : null,
         st.work_dir ? row("默认工作目录", "新对话默认在这里工作", h("code", { class: "wrap", text: st.work_dir })) : null,
         st.can_quit && ctx.quit ? row("退出 cc-free", "停下所有对话和 cc-free 自己启动的本地网关，对话记录都会保留。关掉窗口也会这样退出。",
@@ -644,6 +793,7 @@
     loadPerm();
     loadModels();
     loadConn();
+    loadEngine();
     if (focusSection && /^[a-z]+$/.test(focusSection)) {
       focusUntil = Date.now() + 2500;
       const stop = () => { focusUntil = 0; };          // the user scrolls or clicks: leave the position to them

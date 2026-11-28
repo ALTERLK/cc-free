@@ -234,6 +234,13 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 
 ## 14. 回归（升级 Claude Code 前后各跑一次）
 
+**2026-11-28 起这些不用手动跑了**：设置 → 引擎 → 升级（或 `upgrade-engine.bat --to latest`）会把新版本装在 `engines\<版本>` 旁边，再用 `gui\tools\engine_check.py` 自动跑下面全部免费探针 + `e2e_offline.py`，结果和现在的版本逐项对比，通过后由你决定切换（DESIGN 9p）。下面的命令仍可单独用来排查某一项；设 `CC_FREE_ENGINE=<版本>` 指定引擎版本，`CC_FREE_PROBE_RESULTS=<目录>` 指定结果目录。
+
+**2.1.328 → 2.1.332（2026-11-28 实测）**：22 个参数都在，`--help` 没变，27 项全过，用时 13 分钟；结论"通过，有不同"，15 处不同全是字段增减，cc-free 一个都不读：
+- `can_use_tool` 不再带 `server_policy_ask_only`（§5 本来就写了不依赖），各项询问照样来、决定照样生效。
+- `initialize` / `system/init` 多了 `sandbox_enabled`，`system/init` 还多了 `served_by_anthropic`。
+- 转录里 `api-request` 行多了 `echoWireToolInputs`、`thread`，`user` 行多了 `rowSource`、`sentAtMs`（`history.py` 只按已知字段读，多出来的忽略）。
+
 ```powershell
 Set-Location E:\cc-free\gui\g0
 python -I -X utf8 g0_probe.py            # 全部探针（约 4 分钟，免费、离线）

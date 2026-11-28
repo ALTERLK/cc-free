@@ -113,6 +113,26 @@ if ($want -and (Test-Path -LiteralPath $want)) {
 if (-not (Test-Path -LiteralPath $work)) { New-Item -ItemType Directory -Path $work | Out-Null }
 Set-Location -LiteralPath $work
 
-[Console]::Error.WriteLine("cc-free: endpoint host = " + $h + " | model = " + $modelName + " | config = " + $cfgDir + $envNote + $profNote)   # stderr, so -p JSON on stdout stays clean
-& (Join-Path $root 'app\node_modules\.bin\claude.cmd') @ClaudeArgs
+# 6) Which engine. engines\active.json names the version in use (one-click upgrades: gui\backend\ccgui\engines.py);
+#    CC_FREE_ENGINE picks another INSTALLED version (the upgrade check runs the probes on a new version before switching).
+#    Without engines\active.json the original install in app\ is used.
+$engDir = Join-Path $root 'app'
+$engRoot = Join-Path $root 'engines'
+$engWant = $env:CC_FREE_ENGINE
+if (-not $engWant) {
+    $act = Join-Path $engRoot 'active.json'
+    if (Test-Path -LiteralPath $act) {
+        try { $engWant = [string]((Get-Content -LiteralPath $act -Raw -Encoding UTF8 | ConvertFrom-Json).active) } catch { Stop-Launcher "engines\active.json is not valid JSON" }
+        if (-not $engWant) { Stop-Launcher "engines\active.json names no engine" }
+    }
+}
+if ($engWant) {
+    if ($engWant -notmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$') { Stop-Launcher "the engine version is not valid" }
+    $engDir = Join-Path $engRoot $engWant
+}
+$claudeCmd = Join-Path $engDir 'node_modules\.bin\claude.cmd'
+if (-not (Test-Path -LiteralPath $claudeCmd)) { Stop-Launcher ("the engine is not installed: " + $engDir) }
+
+[Console]::Error.WriteLine("cc-free: endpoint host = " + $h + " | model = " + $modelName + " | config = " + $cfgDir + " | engine = " + (Split-Path -Leaf $engDir) + $envNote + $profNote)   # stderr, so -p JSON on stdout stays clean
+& $claudeCmd @ClaudeArgs
 exit $LASTEXITCODE

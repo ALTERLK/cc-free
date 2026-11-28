@@ -23,6 +23,7 @@ from .config import CYCLE_MODES, MODES
 from .gateway_sup import GatewayClient, GatewayError
 from .history import CLEANUP_DEFAULT, UUID_RE, History, HistoryError, read_engine_settings, to_markdown, write_cleanup_days
 from .connectors import ConnectorError
+from .engines import EngineError, Engines, Job
 from .modelcfg import GLM_PROFILE, QWEN_VL_PROFILE, ModelError
 from .profiles import EFFORTS
 from .session import SessionError
@@ -66,6 +67,9 @@ ROUTES = [
     ("GET", r"^/api/settings$", "h_settings"),
     ("POST", r"^/api/settings$", "h_settings_set"),
     ("POST", r"^/api/shutdown$", "h_shutdown"),
+    ("GET", r"^/api/engine$", "h_engine"),                                                    # one-click engine upgrades
+    ("GET", r"^/api/engine/(latest|report)$", "h_engine_info"),
+    ("POST", r"^/api/engine/(upgrade|check|switch|rollback|cancel)$", "h_engine_set"),
 ]
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -103,6 +107,8 @@ class App:
         self.port = None
         self.shutdown_hook = None                                  # set by __main__: POST /api/shutdown ("退出 cc-free")
         self.gwclient = GatewayClient(cfg)                         # G7: the gateway's management interface
+        self.engines = Engines(cfg.root)                           # engine versions side by side (DESIGN 9p)
+        self.engine_job = Job(self.engines)
 
     def hosts(self):
         return {"127.0.0.1:%d" % self.port, "localhost:%d" % self.port}
@@ -269,7 +275,7 @@ class Handler(BaseHTTPRequestHandler):
             if any(re.match(pat, path) for _, pat, _ in ROUTES):
                 return self._error(405, "method_not_allowed", "方法不对")
             self._error(404, "not_found", "没有这个接口")
-        except (SessionError, HistoryError, ModelError, ConnectorError) as e:
+        except (SessionError, HistoryError, ModelError, ConnectorError, EngineError) as e:
             self._error(e.status, e.code, e.message)
         except GatewayError as e:
             self._error(503, e.code, e.message)
@@ -712,6 +718,49 @@ class Handler(BaseHTTPRequestHandler):
             raise SessionError("nothing", "没有可修改的项")
         write_cleanup_days(self.app.history.home, b.get("cleanup_days"))
         self._json(200, self._settings_view())
+
+    # ---- engine versions: check for a new one, install it next to the one in use, check it for free, switch, go back ----
+    def _engine_view(self):
+        v = self.app.engines.view()
+        v["job"] = self.app.engine_job.view()
+        return v
+
+    def h_engine(self):
+        self._json(200, self._engine_view())
+
+    def h_engine_info(self, what):
+        e = self.app.engines
+        if what == "latest":
+            return self._json(200, e.latest())
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        v = (q.get("version") or [""])[0]
+        r = e.report(v)
+        if not r:
+            raise EngineError("no_report", "这个版本还没有检查报告", 404)
+        self._json(200, r)
+
+    def h_engine_set(self, what):
+        e, job = self.app.engines, self.app.engine_job
+        b = self._body()
+        v = b.get("version")
+        if what == "cancel":
+            job.cancel()
+        elif what in ("upgrade", "check"):
+            job.start(what, v)
+        else:
+            if job.busy():
+                raise EngineError("busy", "升级任务还在进行，等它结束（或先停止）再切换", 409)
+            if what == "rollback":
+                e.rollback()
+            else:
+                r = e.report(v) if isinstance(v, str) and e.is_installed(v) else None
+                if v != e.state()["previous"] and not b.get("force"):
+                    if not r or not r.get("finished"):
+                        raise EngineError("unchecked", "这个版本还没检查过：先检查，再切换", 409)
+                    if r.get("verdict") == "fail":
+                        raise EngineError("check_failed", "这个版本的检查没通过：" + (r.get("summary") or ""), 409)
+                e.activate(v)
+        self._json(200, self._engine_view())
 
     def h_shutdown(self):
         """"退出 cc-free": answer first, then stop the server; __main__ then closes every engine (and our gateway)."""

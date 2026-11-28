@@ -693,3 +693,23 @@ GLM 在 cc-free 里拒答，是因为引擎把写给 Claude 的系统提示原�
 - 预览顶上三个按钮：**打开**（用默认程序打开，例如 Word；只对文档和媒体类型，`.exe / .bat / .ps1 …` 一律拒绝）、**位置**（资源管理器里选中它）、**刷新**。
 - 只预览这个对话工作目录（或本会话授权的目录）里的普通文件；不跟链接，不碰密钥类名字，单个文件 ≤ 50 MB。
 - 测试：`tests	est_preview.py` 7 项（转换、转义、恶意 XML、哪些文件能看、一轮的卡片、接口 / 沙箱头 / 打开）；`tests\docfixtures.py` 手写真实的 docx / xlsx / pptx / pdf / png。浏览器里实测卡片和 Word / Excel / PowerPoint 预览；网页预览用无头 Edge 实测（脚本运行、cookie 读不到）。PDF 在无头 Edge 里截图只有查看器的灰底（直接打开 PDF 也一样，是无头截图的限制；`navigator.pdfViewerEnabled` 在 cc-free 的启动参数下为 true），真窗口里的效果还要你看一眼。
+
+## 9p. 引擎一键升级（2026-11-28）
+
+用户要求："以后 Claude Code 的 CLI 升级后怎么比较方便地一键升级"。cc-free 依赖引擎很多没公开的行为（22 个启动参数里有几个是 `--help` 不列的隐藏参数、控制请求、转录格式，全是按 2.1.328 实测的），所以"一键"的意思是：**新版本先装在旁边，免费检查，通过后由用户点一下才切换，随时能退回**。
+
+- **版本并存**：`engines\<版本>\`（每个版本一次 `npm install --prefix`，之后不再改）+ `engines\active.json` `{"active", "previous"}`。`cc-free.ps1` 第 6 步每次启动都读它；`CC_FREE_ENGINE=<版本>` 可以临时指定另一个已安装的版本（检查用），版本号格式不对或没装就拒绝启动。原来的 `app\` 在后端启动时（还没有引擎在跑）改名成 `engines\2.1.328`；被占用（比如终端里开着 `cc-free.bat`）就下次再搬，搬之前不能升级。没有 `engines\` 时仍然用 `app\`。
+- **查新版**：设置 → 引擎 → 检查更新，问 npm（`npm view`，免费、不用 key），只在用户点的时候问，不在后台定时联网。
+- **升级**（`ccgui\engines.py` 的 `Job`，一次只跑一个，`engines\.job.lock` 让窗口和 `upgrade-engine.bat` 互斥）：
+  1. `npm install` 精确版本到 `engines\.staging-<版本>`，核对装出来的版本号，再改名成 `engines\<版本>`；用 cc-free 自己的 `npm-cache`；npm 自己校验完整性。
+  2. 现在用的版本还没检查过，先检查它一遍当基准（只有第一次）。
+  3. 检查新版本（`gui\tools\engine_check.py`，独立进程，进度写在 `engines\checks\<版本>\report.json`）：
+     - 22 个启动参数都在新的 `claude.exe` 里（直接扫二进制，隐藏参数也查得到；列表 `enginecheck.USED_FLAGS`，单元测试保证和代码同步）；
+     - `--help` 和基准对比（新增 / 去掉的参数，只作参考）；
+     - 24 个免费探针（`enginecheck.PROBES`，白名单；要 key、要 GitHub 令牌、碰真实桌面的一个都不在里面），结果写进 `engines\checks\<版本>\results`（探针认 `CC_FREE_PROBE_RESULTS`），和基准的结果逐项对比：只比布尔值、空值和短的枚举词（"success"、"allow"…），id、路径、时间、计数、自由文本都跳过；
+     - `e2e_offline.py` 全部 19 项（`CC_FREE_ENGINE_CHECK=1` 时 test_9 不查真实 `~\.cc-free` 和网关日志，因为用户自己的 cc-free 可能同时在用）。
+  4. 结论：**通过** / **通过，有不同**（探针结果和基准不一样，需要看一眼）/ **没通过**（有参数没了，或有检查项失败而基准上没失败）。在基准上也失败的项不算新问题。
+- **切换**：只能切到检查过且没"没通过"的版本（回到上一个版本不用检查）；切换后新开的对话用新版本，开着的对话下次重启引擎时换过去。之后删掉比"正在用"和"上一个"都旧的版本（先改名再删，正在运行的删不掉就留到下次）；装好检查完、还没切换的新版本不删。
+- **终端**：`upgrade-engine.bat`（状态）、`--to latest | --to <版本>`（装 + 检查 + 问要不要切）、`--check`、`--switch`、`--rollback`。
+- **做不到的**：检查只能发现"变了"，不能自动适配。没通过时把报告（`engines\checks\<版本>\report.json` + `logs\`）给 Claude，照着改 cc-free。
+- 测试：`tests\test_engines.py`（14 项：搬家、切换 / 回退 / 清理、假 npm 安装、任务与停止、参数列表同步、对比与结论、`cc-free.ps1` 选版本、接口）。

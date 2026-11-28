@@ -1039,11 +1039,15 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.api.json("DELETE", "/api/sessions/" + sid)[0], 200)   # stay under the open-session cap
 
     def test_9_isolation(self):
-        if self.before_home is not None:
+        # In an engine upgrade check (设置 → 引擎) the user's own cc-free may be open and in use at the same time, writing
+        # to the real ~\.cc-free and the gateway log itself: those two say nothing about the engine, so they are skipped.
+        live = os.environ.get("CC_FREE_ENGINE_CHECK") == "1"
+        if self.before_home is not None and not live:
             self.assertEqual(tree_digest(self.real_cc_free), self.before_home, "the real %USERPROFILE%\\.cc-free was not touched")
         gw_log = os.path.join(ROOT, "gateway", "gateway.log")
         after = os.stat(gw_log).st_mtime_ns if os.path.isfile(gw_log) else None
-        self.assertEqual(after, self.before_gw_log, "the production gateway log was not touched")
+        if not live:
+            self.assertEqual(after, self.before_gw_log, "the production gateway log was not touched")
         for name in os.listdir(self.stack.work):
             self.assertTrue(os.path.isdir(os.path.join(self.stack.work, name)))
             self.assertFalse(os.path.exists(os.path.join(self.stack.work, name, ".claude")),

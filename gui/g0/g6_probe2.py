@@ -26,11 +26,12 @@ import traceback
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")   # the engine upgrade check: one folder per version
 sys.path.insert(0, HERE)
 from g6_probe import (ON, ORIG, Stack, append_checkpoint, chain_leaf, digest, last_events, last_prompt_lines,  # noqa: E402
                       lines, prompt_entry, read, resumed, run_cli, seen, short, show, transcript_path, turn, write)
 
-OUT = os.path.join(HERE, "results", "g6_branches2.json")
+OUT = os.path.join(RESULTS_DIR, "g6_branches2.json")
 
 
 def tail_since(stack, sid, n_before):

@@ -13,6 +13,7 @@ profiles.json.bak-*
 
 # --- the engine (Anthropic's Claude Code, installed by npm: not ours to redistribute) and its caches ---
 app/
+engines/
 npm-cache/
 
 # --- the window's own Edge profile, runtime state, logs ---

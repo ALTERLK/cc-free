@@ -33,7 +33,7 @@
 npm install --prefix app --cache npm-cache @anthropic-ai/claude-code@2.1.328
 ```
 
-装好后应该有 `app\node_modules\.bin\claude.cmd`。
+装好后应该有 `app\node_modules\.bin\claude.cmd`。第一次启动 cc-free 时它会被自动搬到 `engines\2.1.328\`，以后的版本都装在 `engines\` 下（见下面的“升级引擎”）。
 
 ### 2. 填写 `endpoint.env`
 
@@ -118,10 +118,38 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
    .\cc-free.bat -p "你的任务"
    ```
 
+## 升级引擎
+
+引擎的自动更新是关着的，版本只在你手动升级时变。新版本会先装在当前版本旁边，用假模型免费检查一遍（真引擎 + 假模型，离线，不花 API 费用，大约 15–40 分钟），检查完由你决定是否切换。上一个版本会留着，随时可以一键回去。
+
+- **界面**：设置 → 引擎 → 检查更新 → 升级到 x.y.z… → 看检查结果 → 切换。
+- **终端**：
+
+  ```powershell
+  .\upgrade-engine.bat
+  ```
+
+  只看状态：当前版本、已装的版本、npm 上的最新版本。
+
+  ```powershell
+  .\upgrade-engine.bat --to latest
+  ```
+
+  下载安装最新版本并检查，检查完问你要不要切换。
+
+  ```powershell
+  .\upgrade-engine.bat --rollback
+  ```
+
+  回到上一个版本。
+
+检查结果有三种：**通过**；**通过，有不同**（某些探针的结果和现在的版本不一样，建议先看报告）；**没通过**（cc-free 依赖的参数或行为变了，不能切换）。没通过时，报告在 `engines\checks\<版本>\` 里，需要相应修改 cc-free 才能用上新版本。
+
 ## 数据放在哪里
 
 | 位置 | 内容 |
 |---|---|
+| `engines\` | 各版本的引擎（当前版本和上一个版本）、`active.json`、每个版本的兼容检查报告 |
 | `%USERPROFILE%\.cc-free` | 引擎配置、对话记录、文件备份、权限规则，`keys\` 里存服务商 key |
 | `gui\state` | 后端端口、日志（`launcher.log`、`backend.log`，不含 key） |
 | `gui\edge-profile` | cc-free 窗口专用的 Edge 配置（主题、草稿、窗口位置）。启动和退出时会清理用不到的组件 |
