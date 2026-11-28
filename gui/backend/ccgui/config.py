@@ -1,0 +1,102 @@
+"""Paths and switches. Nothing here reads endpoint.env: the backend never sees a key (the launcher and the gateway do)."""
+import os
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from typing import Optional, Tuple
+
+ROOT = r"E:\cc-free"
+
+# Launch line verified in G0 (PROTOCOL.md section 1). The permission mode is inserted per session.
+ENGINE_FLAGS = ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                "--include-partial-messages", "--replay-user-messages",
+                "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
+
+# The five GUI modes (menu order 1-5). 'auto' (自动) and 'skip' (跳过权限确认) are answered by the backend's policy layer
+# (policy.py) while the engine stays in its own 'manual' mode, so it keeps asking us and the guard rails stay in place:
+# the engine's own 'auto' needs Anthropic's server, and its 'bypassPermissions' would stop asking altogether (G0, PROTOCOL 16).
+MODES = ("auto", "default", "acceptEdits", "plan", "skip")
+BACKEND_MODES = ("auto", "skip")
+LAUNCH_MODE = {"auto": "manual", "default": "manual", "acceptEdits": "acceptEdits", "plan": "plan", "skip": "manual"}
+ENGINE_MODE = {"auto": "default", "default": "default", "acceptEdits": "acceptEdits", "plan": "plan", "skip": "default"}
+CYCLE_MODES = ("auto", "default", "acceptEdits", "plan")      # Shift+Tab; 'skip' has to be picked on purpose
+
+# 2.1.328 keeps its task-list tools off for models it does not know (anything but older Claude models), unless the launch's
+# allowed-tools list names one of them: that is the SDK's opt-in (PROTOCOL.md section 17). They never ask for permission;
+# they only keep the model's own to-do list, which the 进度 panel turns into a progress bar.
+TASK_TOOLS = "TaskCreate,TaskUpdate,TaskList,TaskGet"
+
+
+@dataclass
+class Config:
+    root: str = ROOT
+    work_dir: Optional[str] = None               # default working directory of a session
+    profiles_file: Optional[str] = None
+    bat: Optional[str] = None
+    gateway_script: Optional[str] = None
+    gateway_port: int = 4010
+    gateway_args: Tuple[str, ...] = ()           # extra arguments for the gateway script (tests)
+    manage_gateway: bool = True                  # start the gateway when its port does not answer
+    web_dir: Optional[str] = None                # static front-end files
+    engine_argv_prefix: Optional[Tuple[str, ...]] = None   # tests: (python, mockclaude.py) instead of (cmd.exe /c, bat)
+    engine_env: dict = field(default_factory=dict)         # extra environment for engines (tests: CC_FREE_ENV / CC_FREE_HOME)
+    file_checkpoints: bool = True                # engine file checkpoints, so files can be put back as they were at a message
+    task_tools: bool = True                      # the engine's own task list (TaskCreate...), shown as the 进度 panel's bar
+    home: Optional[str] = None                   # the engine's config dir (tests); default: what the launcher would choose
+    engine_tmp: Optional[str] = None             # the engines' temp root; default %TEMP%\cc-free (see engine_tmpdir)
+    max_sessions: int = 6
+    init_timeout: float = 60.0
+    python: str = sys.executable
+    connector_urls: dict = field(default_factory=dict)     # G8 tests: {connector id: base url of a fake MCP server}
+    computer_args: list = field(default_factory=list)      # G9 tests: extra computer_mcp.py arguments (a fake desktop)
+
+    def __post_init__(self):
+        r = self.root
+        self.work_dir = self.work_dir or os.path.join(r, "work")
+        self.profiles_file = self.profiles_file or os.path.join(r, "profiles.json")
+        self.bat = self.bat or os.path.join(r, "cc-free.bat")
+        self.gateway_script = self.gateway_script or os.path.join(r, "gateway", "gateway.py")
+        self.web_dir = self.web_dir or os.path.join(r, "gui", "web")
+
+    def engine_prefix(self):
+        return list(self.engine_argv_prefix) if self.engine_argv_prefix else ["cmd.exe", "/c", self.bat]
+
+    def engine_tmpdir(self):
+        """Where the engines keep temporary files (a background agent's output, start-up probes): a folder of cc-free's
+        own. The engine's default is %TEMP%\\claude, which the user's own Claude uses too (PROTOCOL.md section 17)."""
+        return os.path.abspath(self.engine_tmp) if self.engine_tmp else os.path.join(tempfile.gettempdir(), "cc-free")
+
+    def config_home(self):
+        """The engine's config dir (CLAUDE_CONFIG_DIR), chosen exactly like the launcher does it (cc-free.ps1, step 4):
+        %USERPROFILE%\\.cc-free, unless CC_FREE_HOME points inside the cc-free root. Transcripts live in <home>\\projects."""
+        if self.home:
+            return os.path.abspath(self.home)
+        env = dict(os.environ)
+        env.update(self.engine_env)
+        want = env.get("CC_FREE_HOME")
+        if want and self.inside_root(want):
+            return os.path.abspath(want)
+        return os.path.join(env.get("USERPROFILE") or os.path.expanduser("~"), ".cc-free")
+
+    def gui_dir(self, *parts):
+        """cc-free's own GUI data (permission rules, launch settings, backups): <config dir>\\gui. Never the project folder,
+        never ~/.claude."""
+        return os.path.join(self.config_home(), "gui", *parts)
+
+    def keys_dir(self):
+        """G7: one key file per provider typed into Settings (<config dir>\\keys\\<provider>.key). Written by modelcfg.py,
+        read only by the gateway; the engine is denied this folder (policy.py)."""
+        return os.path.join(self.config_home(), "keys")
+
+    def gateway_admin_file(self):
+        """Where the gateway leaves the token of its management interface (/_cc/*) when it starts."""
+        return self.gui_dir("gateway-admin.json")
+
+    def inside_root(self, path):
+        """The launcher only honours a working directory inside the cc-free root (DESIGN section 7), so we enforce the same."""
+        try:
+            full = os.path.normcase(os.path.abspath(path))
+            base = os.path.normcase(os.path.abspath(self.root))
+            return full == base or full.startswith(base + os.sep)
+        except (TypeError, ValueError):
+            return False

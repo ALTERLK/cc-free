@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cc-free</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="icon.ico" sizes="16x16 32x32 48x48 256x256">
+<script src="js/boot.js"></script>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="sidebar" aria-label="对话列表">
+    <div class="sb-in">
+      <div class="sb-top">
+        <div class="brand"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4" stroke-dasharray="24 10" transform="rotate(-55 8 8)" stroke-width="1.8"/><circle cx="8.3" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg><span>cc-free</span></div>
+        <button class="icon-btn" id="btnSbClose" type="button" title="收起侧栏 (Ctrl+B)" aria-label="收起侧栏"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
+      </div>
+      <button class="newchat" id="btnNew" type="button"><span class="plus"><svg class="ic" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></span>新对话</button>
+      <div class="search"><svg class="ic" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></svg><input id="q" type="search" placeholder="搜索全部对话 (Ctrl+K)" autocomplete="off" aria-label="搜索全部对话"></div>
+      <nav class="history" id="history" aria-label="对话列表"></nav>
+      <div class="sb-foot">
+        <button class="proj" id="btnProj" type="button" aria-label="工作目录"><svg class="ic" viewBox="0 0 16 16"><path d="M2 4.6a1.1 1.1 0 011.1-1.1h2.7l1.4 1.5h5.7A1.1 1.1 0 0114 6.1v5.8a1.1 1.1 0 01-1.1 1.1H3.1A1.1 1.1 0 012 11.9z"/></svg><span class="nm" id="projName">工作目录</span></button>
+        <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6"/><circle cx="10" cy="5" r="1.5"/><circle cx="6" cy="11" r="1.5"/></svg></button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="btnSbOpen" type="button" title="展开侧栏 (Ctrl+B)" aria-label="展开侧栏"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
+      <div class="grow"><div class="title" id="title"></div><span class="ubadge" id="titleU" hidden title="Uncensored 档案">U</span></div>
+      <span class="tag warn" id="connTag" hidden role="status">连接中断，正在重连…</span>
+      <button class="tag warn" id="gwTag" type="button" hidden>网关未运行 · 点此启动</button>
+      <span class="tag keep" id="recTag" hidden title="这是本地保存的记录，现在不会运行任何东西；发一条消息就会在原来的目录里接着聊">历史记录</span>
+      <span class="tag keep" id="incTag" hidden title="无痕对话：不在这台电脑上留下记录，关掉就没了">无痕</span>
+      <button class="icon-btn" id="btnExport" type="button" hidden title="导出为 Markdown" aria-label="导出为 Markdown"><svg class="ic" viewBox="0 0 16 16"><path d="M8 2.5v7.6M4.8 7.2L8 10.4l3.2-3.2M3 13h10"/></svg></button>
+      <button class="icon-btn" id="btnAct" type="button" title="进度：这一轮在做什么（再点一下收起）" aria-label="进度" aria-pressed="false"><svg class="ic" viewBox="0 0 16 16"><path d="M1.8 8.4h2.6l1.8-4.6 3.2 8.6 1.8-4h3"/></svg><span class="live" id="actLive" hidden></span></button>
+      <button class="icon-btn" id="btnPanel" type="button" title="本会话的改动" aria-label="本会话的改动"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/></svg><span class="cnt" id="cnt" hidden></span></button>
+      <button class="icon-btn" id="btnTheme" type="button" aria-label="切换主题"></button>
+    </header>
+    <div class="scroll" id="scroll"></div>
+    <div id="bottom"></div>
+  </main>
+
+  <aside class="panel" id="panel" aria-label="本会话的改动">
+    <div class="panel-in">
+      <div class="panel-head"><span><span id="panelTitle">改动</span><span class="panel-count" id="panelCount"></span></span><button class="icon-btn" id="btnPanelClose" type="button" aria-label="关闭面板"><svg class="ic" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+      <div class="panel-body" id="panelBody"></div>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+</div>
+
+<div class="fatal" id="fatal" hidden>
+  <div class="fatal-box">
+    <h2 id="fatalTitle">无法连接</h2>
+    <p id="fatalText"></p>
+  </div>
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/highlight.js"></script>
+<script src="js/markdown.js"></script>
+<script src="js/api.js"></script>
+<script src="js/views.js"></script>
+<script src="js/activity.js"></script>
+<script src="js/live.js"></script>
+<script src="js/dialog.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

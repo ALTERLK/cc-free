@@ -1,0 +1,34 @@
+# --- secrets: never in git (keys live in endpoint.env and %USERPROFILE%\.cc-free\keys, both outside version control) ---
+endpoint.env
+*.env
+!endpoint.env.example
+.env
+.env.*
+*.key
+*.token
+*.pem
+*.pfx
+*.p12
+profiles.json.bak-*
+
+# --- the engine (Anthropic's Claude Code, installed by npm: not ours to redistribute) and its caches ---
+app/
+npm-cache/
+
+# --- the window's own Edge profile, runtime state, logs ---
+gui/edge-profile/
+gui/state/
+*.log
+*.lock
+
+# --- test / probe output (transcripts, scratch projects, results) ---
+gui/testkit/run/
+gui/g0/results/
+gui/g1-acceptance-real.*
+probe-results/
+work/
+trial/
+
+# --- Python ---
+__pycache__/
+*.pyc

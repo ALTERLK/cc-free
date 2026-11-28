@@ -1,0 +1,60 @@
+{
+ "version": 2,
+ "default": "normal",
+ "vision": "qwen-vl",
+ "default_effort": "medium",
+ "providers": {
+  "default": {
+   "name": "4SAPI"
+  },
+  "anonrouter": {
+   "name": "AnonRouter",
+   "base_url": "https://api.anonrouter.ai/v1",
+   "preset": "anonrouter"
+  }
+ },
+ "profiles": {
+  "normal": {
+   "name": "普通模型",
+   "upstream": "default",
+   "model": "deepseek-v4.1-flash",
+   "tools": "on",
+   "uncensored": false
+  },
+  "glm": {
+   "name": "GLM-5.3 Flash Uncensored",
+   "upstream": "anonrouter",
+   "model": "z-ai/glm-5.3-flash-uncensored",
+   "tools": "on",
+   "uncensored": true,
+   "vision": false,
+   "effort": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "context_window": 1048576,
+   "max_output": 131072,
+   "price": [
+    0.19,
+    0.64
+   ]
+  },
+  "qwen-vl": {
+   "name": "Qwen3-VL 235B（看图）",
+   "upstream": "anonrouter",
+   "model": "qwen/qwen3-vl-235b",
+   "vision": true,
+   "uncensored": false,
+   "tools": "on",
+   "max_output": 16384,
+   "context_window": 128000,
+   "price": [
+    0.242,
+    2.2
+   ]
+  }
+ }
+}

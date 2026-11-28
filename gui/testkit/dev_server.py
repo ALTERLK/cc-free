@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""dev_server.py - the REAL GUI backend + the REAL Claude Code engine + the REAL gateway in front of the OFFLINE fake model,
+so the front-end in gui\\web can be looked at (and screenshotted) in a browser. Free: no key, no internet, nothing leaves
+127.0.0.1. Everything it writes (engine history included) lives under gui\\testkit\\run\\.
+
+    python -I -X utf8 E:\\cc-free\\gui\\testkit\\dev_server.py [--port 4021] [--token dev-token] [--gateway-down]
+
+Open http://127.0.0.1:<port>/?token=<token> and steer the fake model with directives inside your messages (fake_upstream.py):
+    [[say:hello]]   [[bash:dir]]   [[seq: tool:mcp__github__search_issues|{"query": "bug"} ;; say: found]]   [[seq: read:calc.py ;; edit:calc.py|a - b|a + b ;; bash:python -m unittest]]   [[slow:30]]
+Stop it with Ctrl+C / Ctrl+Break, or by creating the file  gui\\testkit\\run\\dev.stop  (it then closes the engines and the gateway)."""
+import argparse
+import json
+import os
+import signal
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GUI = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(GUI, "backend"))
+from harness import ROOT, RUN, Stack  # noqa: E402
+from fake_upstream import FakeUpstream  # noqa: E402
+from fake_mcp import FakeMcp  # noqa: E402
+from ccgui.config import Config  # noqa: E402
+from ccgui.manager import SessionManager  # noqa: E402
+from ccgui.server import App, make_server  # noqa: E402
+
+PROFILES = {"version": 2, "default": "normal", "vision": "seer", "default_effort": "medium",
+            "providers": {"default": {"name": "离线假模型"}}, "profiles": {
+    "normal": {"name": "离线演示模型", "upstream": "default", "model": "mock-a"},
+    "seer": {"name": "看图演示模型", "upstream": "default", "model": "mock-v", "vision": True,
+             "effort": ["low", "medium", "high", "xhigh", "max"], "context_window": 1048576, "max_output": 131072,
+             "price": [0.14, 0.58]},
+    "uncensored": {"name": "Uncensored（演示）", "upstream": "default", "model": "mock-b", "uncensored": True, "tools": "off"},
+}}
+SEED = {
+    "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+    "test_calc.py": ("import unittest\nfrom calc import add, mul\n\n\nclass CalcTests(unittest.TestCase):\n"
+                     "    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n\n"
+                     "    def test_mul(self):\n        self.assertEqual(mul(2, 3), 6)\n\n\n"
+                     "if __name__ == '__main__':\n    unittest.main()\n"),
+    "README.md": "# demo\n\nA tiny project for looking at the GUI.\n",
+}
+
+
+class DevGateway:
+    """Stands in for the gateway supervisor so the 'gateway is down' chip can be seen: --gateway-down starts it 'down'."""
+
+    def __init__(self, port, down):
+        self.port, self.up = port, not down
+
+    def status(self):
+        return {"up": self.up, "port": self.port, "started_by_us": False,
+                "error": None if self.up else "演示：网关没有运行（点一下标签就会'启动'）"}
+
+    def ensure(self):
+        self.up = True
+        return self.status()
+
+    def restart(self):                            # G7: Settings -> "重启网关" (the stack's gateway itself keeps running)
+        return self.ensure()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=4021)
+    ap.add_argument("--token", default="dev-token")
+    ap.add_argument("--token-delay", type=float, default=0.25, help="seconds between tokens of [[slow:N]]")
+    ap.add_argument("--gateway-down", action="store_true")
+    a = ap.parse_args()
+    stop_file = os.path.join(RUN, "dev.stop")
+    os.makedirs(RUN, exist_ok=True)
+    if os.path.exists(stop_file):
+        os.remove(stop_file)
+    stack = Stack("dev", upstream=FakeUpstream(0, name="dev", token_delay=a.token_delay), profiles=PROFILES)
+    for name, text in SEED.items():
+        with open(os.path.join(stack.work, name), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    mcp = FakeMcp()                              # G8: a stand-in for GitHub's MCP server (any token is accepted)
+    # G9: computer control on a FAKE desktop - the preview never clicks or types on the real screen
+    desk = os.path.join(stack.cfg_dir, "desktop.json")
+    with open(desk, "w", encoding="utf-8") as fh:
+        json.dump({"screen": [2560, 1440], "foreground": 0, "windows": [
+            {"app": "notepad", "title": "无标题 - 记事本", "rect": [200, 150, 1400, 900]},
+            {"app": "cmd", "title": "cmd", "rect": [1500, 200, 2400, 1000]}]}, fh)
+    cfg = Config(root=ROOT, work_dir=stack.work, profiles_file=stack.profiles_file, manage_gateway=False, gateway_port=stack.gw_port, init_timeout=90,
+                 engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home}, connector_urls={"github": mcp.url},
+                 computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")])
+    manager = SessionManager(cfg)
+    app = App(cfg, manager, DevGateway(stack.gw_port, a.gateway_down), token=a.token)
+    httpd = make_server(app, a.port)
+    stop = threading.Event()
+
+    def shutdown(*_):
+        stop.set()
+
+    app.shutdown_hook = shutdown                 # Settings -> "退出 cc-free" works here too
+    signal.signal(signal.SIGINT, shutdown)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, shutdown)
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True).start()
+    print("dev server: http://127.0.0.1:%d/?token=%s" % (app.port, a.token), flush=True)
+    print("work dir  : %s" % stack.work, flush=True)
+    try:
+        while not stop.is_set() and not os.path.exists(stop_file):
+            time.sleep(0.4)
+    finally:
+        print("stopping...", flush=True)
+        manager.close_all()
+        httpd.shutdown()
+        httpd.server_close()
+        stack.stop()
+        mcp.stop()
+        if os.path.exists(stop_file):
+            os.remove(stop_file)
+        print("stopped", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
