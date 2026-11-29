@@ -55,6 +55,9 @@ class Engine:
     def __init__(self, stack, args=(), cwd=None, home=None, extra_env=None, name="eng"):
         env = dict(os.environ)
         env.update(CC_FREE_ENV=stack.env_file, CC_FREE_HOME=home or stack.home, CC_FREE_CWD=cwd or stack.work)
+        # the work folders live under testkit/run inside the cc-free repo: git must never find that repo above them
+        # (a scripted `git push` in the preview once pushed it, 2026-11-29)
+        env["GIT_CEILING_DIRECTORIES"] = RUN
         env.update(extra_env or {})
         self.name = name
         self.t0 = time.time()

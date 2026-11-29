@@ -614,6 +614,51 @@
       return sec("perm", "权限", ...out);
     }
 
+    /* ---- DESIGN 9t: the auto-mode judge. In 自动, what the rules can not call routine goes to a model first (a fast
+     * yes / no, a careful second look only for a no); a card only when it keeps saying no or does not answer. ---- */
+    let judge = null, judgeProblem = "";
+    async function loadJudge() {
+      try { judge = await CF.api.get("/api/autojudge"); judgeProblem = ""; }
+      catch (e) { judgeProblem = e.message || "读取失败"; }
+      render(true);
+    }
+    async function judgePost(body, okText) {
+      try { await CF.api.post("/api/autojudge/settings", body); if (okText) CF.toast(okText); }
+      catch (e) { CF.toast(e.message || "失败"); }
+      loadJudge();
+    }
+    const JUDGE_DEC = { allow: "放行", block: "拦下", none: "没判出来" };
+    function judgeSec() {
+      if (!judge) return sec("judge", "自动模式", judgeProblem ? note("读不到自动判断的设置：" + judgeProblem, "warn") : note("正在读取…"),
+        judgeProblem ? btn("重试", () => { judgeProblem = ""; render(true); loadJudge(); }) : null);
+      const s = judge.settings || {}, t = judge.today || {};
+      const profs = judge.profiles || [];
+      const used = profs.find((p) => p.id === s.profile_used);
+      const out = [
+        note("自动模式下，例行的操作直接做，危险的直接拒绝；拿不准的（上网、装依赖、读项目外的文件、推送、不认识的命令）先让一个模型按你说过的话判断："
+          + "符合你的意图就直接做，不符合就把理由告诉模型让它换个做法。同一轮连续拦 3 次、或累计拦 20 次，才弹卡片问你。"
+          + "判断时只看你的消息和要做的操作，不看网页和文件的内容，像密钥的字符串会先抹掉。连接器的写操作和电脑操控照样问你。"),
+        row("自动判断", "关掉后，拿不准的操作像以前一样弹卡片问你。", seg([["on", "打开"], ["off", "关闭"]], s.enabled ? "on" : "off",
+          (v) => judgePost({ enabled: v === "on" }, v === "on" ? "已打开自动判断" : "已关闭自动判断"))),
+        row("用哪个模型", "只在拿不准时调用：快速判一次约 1–3 千 token 输入、几个输出 token；判成拦才再细看一次。",
+          select([["", "默认模型（" + (used ? used.name : s.profile_used || "—") + "）"]].concat(profs.map((p) => [p.id, p.name])), s.profile || "",
+            (v) => judgePost({ profile: v || null }, null), "自动判断用的模型")),
+        note("今天：调用模型 " + (t.calls || 0) + " 次 · 放行 " + (t.allow || 0) + " · 拦下 " + (t.block || 0) + " · 没判出来 " + (t.fail || 0)
+          + " · " + CF.fmtNum(t.tokens_in || 0) + " + " + CF.fmtNum(t.tokens_out || 0) + " tokens"),
+      ];
+      if (judge.active === false) out.push(note("这次启动关掉了自动判断（测试配置）。", "warn"));
+      const log = (judge.log || []).slice(0, 12);
+      if (log.length) {
+        out.push(h("div", { class: "set-t rule-h", text: "最近的判断" }));
+        log.forEach((e) => out.push(h("div", { class: "rule" },
+          h("div", { class: "rule-l" },
+            h("div", { class: "rule-t", text: (JUDGE_DEC[e.decision] || e.decision) + " · " + e.action }),
+            h("div", { class: "rule-d", text: CF.fullTime(e.t) + (e.cached ? " · 沿用之前的判断" : e.stage === 2 ? " · 细看过" : "")
+              + (e.reason ? " · " + e.reason : "") })))));
+      }
+      return sec("judge", "自动模式", ...out);
+    }
+
     let focusUntil = 0;                                // opened at a section: keep it in view while the sections above load
     function render(keepScroll) {
       const el = bodyEl();
@@ -981,6 +1026,7 @@
           select(ps.map((p) => [p.id, p.name + (p.uncensored && !/uncensored/i.test(p.name) ? "（Uncensored）" : "")]), df.profile, ctx.setProfile, "默认模型档案"))));
 
       out.push(permSec());
+      out.push(judgeSec());
       out.push(historySec());
 
       out.push(...modelSecs());
@@ -1024,6 +1070,7 @@
     loadModels();
     loadConn();
     loadMem();
+    loadJudge();
     loadEngine();
     loadPrivacy();
     if (focusSection && /^[a-z]+$/.test(focusSection)) {

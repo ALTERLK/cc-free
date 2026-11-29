@@ -26,6 +26,7 @@ from .engine import CREATE_NO_WINDOW, kill_tree
 from .filevault import FileVault, prompts_on
 from .history import History, one_line
 from .memory import MemoryService
+from .autojudge import AutoJudge
 from .modelcfg import ModelConfig, ModelError
 from .profiles import EFFORTS, THINK_OFF, load_profiles
 from .rules import RuleError, RuleStore
@@ -66,6 +67,8 @@ class SessionManager:
         self.memory = MemoryService(cfg, self.history, complete=getattr(cfg, "memory_complete", None),
                                     default_profile=lambda: self.default_profile)
         self.memory.notify = self._memory_notice
+        # DESIGN 9t: in 自动 a model decides the actions the rules can not call routine (autojudge.py)
+        self.judge = AutoJudge(cfg, complete=getattr(cfg, "judge_complete", None), default_profile=lambda: self.default_profile)
         self.created = collections.OrderedDict()     # create request id -> session id
         self._gw_checked = 0.0
         self.reload_profiles(force=True)
@@ -222,6 +225,7 @@ class SessionManager:
         s.namer = self.profile_name
         s.on_title = self._engine_title
         s.on_turn_end = self.memory.turn_ended if self.cfg.memory_helper else None
+        s.judge = self.judge if self.cfg.auto_judge else None
         # G10: the auto-compact window chosen in the context panel - asked for now, else the one this conversation (or the
         # one it was forked from) had; never one larger than this model takes
         if not (isinstance(window, int) and not isinstance(window, bool)):

@@ -878,7 +878,9 @@ def provider_get(name, path, with_key=True, timeout=20):
 
 def admin_complete(a):
     """/_cc/complete: one small, non-streamed completion for cc-free's own helpers (the memory helper, gui\\backend\\ccgui\\
-    memory.py) - {profile, system, user, max_tokens?, json?} -> {ok, text, usage:{in,out}} or {ok:false, status, error}.
+    memory.py; the auto-mode judge, autojudge.py) - {profile, system, user, max_tokens?, json?, thinking?} ->
+    {ok, text, usage:{in,out}} or {ok:false, status, error}. thinking: false turns the model's thinking off where its family
+    can (DESIGN 9t: a yes / no should not wait for a long think). A provider on the Anthropic protocol gets /messages.
     No engine prompt, no tools. The texts are never logged; the log line has the token counts only."""
     t0 = time.time()
     maybe_reload_profiles()
@@ -894,15 +896,28 @@ def admin_complete(a):
         return {"ok": False, "status": 400, "error": "empty or too long"}
     cap = prof.get("max_output") or MAX_TOKENS_CAP
     mt = a.get("max_tokens") if isinstance(a.get("max_tokens"), int) and not isinstance(a.get("max_tokens"), bool) else 2000
-    body = {"model": target_model(prof, up), "max_tokens": max(64, min(mt, cap, 8000)), "stream": False,
-            "messages": ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]}
-    if a.get("json") and prof.get("json_mode", True) is not False:
-        body["response_format"] = {"type": "json_object"}
+    native = up.get("protocol") == "anthropic"
+    body = {"model": target_model(prof, up), "max_tokens": max(16, min(mt, cap, 8000)), "stream": False}
+    if native:
+        body["messages"] = [{"role": "user", "content": user}]
+        if system:
+            body["system"] = system
+    else:
+        body["messages"] = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
+        if a.get("json") and prof.get("json_mode", True) is not False:
+            body["response_format"] = {"type": "json_object"}
+    if a.get("thinking") is False and prof.get("thinking_off"):
+        body.update(prof["thinking_off"])
+    if native:
+        url, hdr = up["base"].rstrip("/") + "/messages", {"content-type": "application/json", "x-api-key": up["key"],
+                                                         "anthropic-version": "2023-06-01"}
+    else:
+        url, hdr = up["base"].rstrip("/") + "/chat/completions", {"content-type": "application/json",
+                                                                 "authorization": "Bearer " + up["key"]}
+    hdr["user-agent"] = "cc-free-gateway/0.2"
     status, j, err = None, None, None
     for attempt in (0, 1):
-        req = urllib.request.Request(up["base"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode("utf-8"),
-                                     headers={"content-type": "application/json", "authorization": "Bearer " + up["key"],
-                                              "user-agent": "cc-free-gateway/0.2"}, method="POST")
+        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=hdr, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
                 status, j = r.status, json.loads(r.read(16 * 1024 * 1024).decode("utf-8", "replace"))
@@ -917,13 +932,17 @@ def admin_complete(a):
             err = scrub("%s: %s" % (type(e).__name__, e), up["key"])[:200]
             break
     usage = (j or {}).get("usage") if isinstance((j or {}).get("usage"), dict) else {}
-    tin, tout = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    tin = usage.get("input_tokens") if native else usage.get("prompt_tokens")
+    tout = usage.get("output_tokens") if native else usage.get("completion_tokens")
     log("POST /_cc/complete %s profile=%s purpose=%s %.1fs tokens_in=%s out=%s" % (
         status, pid, re.sub(r"[^a-z_-]", "", str(a.get("purpose") or ""))[:20] or "-", time.time() - t0, tin, tout))
     if status != 200 or not isinstance(j, dict):
         return {"ok": False, "status": status, "error": err or "unexpected answer"}
     try:
-        text = j["choices"][0]["message"].get("content") or ""
+        if native:
+            text = "".join(b.get("text") or "" for b in j["content"] if isinstance(b, dict) and b.get("type") == "text")
+        else:
+            text = j["choices"][0]["message"].get("content") or ""
     except (KeyError, IndexError, TypeError, AttributeError):
         return {"ok": False, "status": status, "error": "answer has no text"}
     return {"ok": True, "text": text if isinstance(text, str) else "", "usage": {"in": tin, "out": tout}}

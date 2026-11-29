@@ -5,6 +5,8 @@ Per turn (reset at every result):
   stops the turn: the model is retrying blindly. A failing test run between edits is normal work and does not count.
 - the same call denied SAME_DENY times (by the user, by the policy, or by the engine's own deny rules) stops the turn.
 - after AUTO_CAP automatic allows in one turn, the rest of the turn is asked about card by card again.
+- the auto-mode judge (autojudge.py, DESIGN 9t): after JUDGE_STREAK blocks in a row, or JUDGE_TOTAL in one turn, the next
+  block becomes a card instead (like Claude Code's auto mode: the person decides once the model keeps hitting the wall).
 What to do about it is the session's job (notice + interrupt); this class only counts."""
 import json
 
@@ -17,6 +19,8 @@ class LoopGuard:
     SAME_FAIL = 3
     SAME_DENY = 3
     AUTO_CAP = 200
+    JUDGE_STREAK = 3
+    JUDGE_TOTAL = 20
 
     def __init__(self):
         self.reset()
@@ -27,6 +31,8 @@ class LoopGuard:
         self.denies = {}
         self.autos = 0
         self.capped = False
+        self.judge_streak = 0
+        self.judge_blocks = 0
 
     @staticmethod
     def key(name, inp):
@@ -64,6 +70,18 @@ class LoopGuard:
             self.denies[k] = 0
             return "同一个被拒绝的操作（%s）被反复请求了 %d 次，已停下这一轮。" % (name or "工具", self.SAME_DENY)
         return None
+
+    def judge_allowed(self):
+        self.judge_streak = 0
+
+    def judge_block(self):
+        """The judge said block. True: send the block to the model; False: over the limit, ask the person instead."""
+        if self.judge_streak >= self.JUDGE_STREAK - 1 or self.judge_blocks >= self.JUDGE_TOTAL - 1:
+            self.judge_streak = 0
+            return False
+        self.judge_streak += 1
+        self.judge_blocks += 1
+        return True
 
     def allow_auto(self):
         """Count one automatic allow. False once the turn is over the cap (then ask instead)."""

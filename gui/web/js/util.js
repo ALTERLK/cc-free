@@ -98,7 +98,7 @@
 
   /* The five permission modes (PROTOCOL 16; the backend's MODES). 自动 and 跳过权限确认 are answered by cc-free itself. */
   CF.MODE_INFO = {
-    auto: { label: "自动", desc: "cc-free 替你判断：常规操作直接做，拿不准的问你，危险的拒绝" },
+    auto: { label: "自动", desc: "cc-free 替你判断：常规操作直接做，拿不准的先按你说过的话自动判断，危险的拒绝" },
     default: { label: "手动", desc: "改文件、运行命令之前都先问你" },
     acceptEdits: { label: "接受编辑", desc: "项目里的文件编辑直接执行，命令仍会询问" },
     plan: { label: "计划", desc: "只读分析并给出计划，你批准后才会动手" },
