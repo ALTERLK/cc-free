@@ -1040,6 +1040,22 @@ class E2E(unittest.TestCase):
             self.assertNotIn(tok, f.read(), "not in the gateway log")
         self.assertEqual(self.api.json("DELETE", "/api/sessions/" + sid)[0], 200)   # stay under the open-session cap
 
+    def test_8k_project_inside_cc_frees_repository(self):
+        """9w: the test projects (like the default work folder) sit inside cc-free's own git repository. The model gets
+        neither that repository's git status nor commit instructions, and is told the folders above are not the project."""
+        proj = self.project("nogit")
+        sid, sse = self.session(proj)
+        n = len(self.stack.fake.requests)
+        events, asks, done = self.turn(sid, sse, "[[say: hi]]")
+        reqs = [r for r in self.stack.fake.requests[n:] if r.get("system")]
+        self.assertTrue(reqs, "the main request carried a system prompt")
+        system = reqs[-1]["system"]
+        self.assertNotIn("git status at the start", system)
+        self.assertNotIn("Current branch:", system)
+        self.assertIn("install of the app", system)
+        self.assertIn(proj, system)
+        self.assertEqual(self.api.json("DELETE", "/api/sessions/" + sid)[0], 200)
+
     def test_9_isolation(self):
         # In an engine upgrade check (设置 → 引擎) the user's own cc-free may be open and in use at the same time, writing
         # to the real ~\.cc-free and the gateway log itself: those two say nothing about the engine, so they are skipped.

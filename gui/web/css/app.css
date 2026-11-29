@@ -942,3 +942,15 @@ body.cap-off-branches .br, body.cap-off-effort .pill.effort, body.cap-off-contex
 .rule-cwd .btn { font-family: var(--sans, inherit); }
 .mem-pre { max-height: 320px; }
 .rule-t.warn-text { color: var(--warn, #b45309); }
+
+/* DESIGN 9w: skills and plugins */
+.lib-review { border-color: var(--accent, #c96442); }
+.lib-skill { cursor: default; }
+label.lib-skill { cursor: pointer; }
+.lib-skill .mdl-h input[type=checkbox] { margin: 0 6px 0 0; }
+.lib-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.lib-hooks { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.lib-hook .set-d { margin-bottom: 2px; }
+.eg-pre.lib-cmd { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+.lib-allow { margin: 2px 0 8px; }
+.set-d.wrap, .wrap { overflow-wrap: anywhere; }

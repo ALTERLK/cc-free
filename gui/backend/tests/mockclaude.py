@@ -1140,7 +1140,7 @@ def handle_control(ev):
         else:
             old = STATE["mcp"]
             added = [k for k in new if k not in old or old[k] != new[k]]
-            removed = [k for k in old if k not in new]
+            removed = [k for k in old if k not in new]      # like 2.1.332: --mcp-config ones too (h5_probe E)
             for k in removed + [k for k in added if k in old]:
                 stdio_stop(k)                           # like the engine: a removed / changed server is ended
             STATE["mcp"] = dict(new)

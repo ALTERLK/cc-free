@@ -247,7 +247,8 @@ class _Handler(BaseHTTPRequestHandler):
                "assistant_keys": sorted({k for m in (body.get("messages") or []) if m.get("role") == "assistant" for k in m}),
                "reasoning_back": [[k, m[k]] for m in (body.get("messages") or []) if m.get("role") == "assistant"
                                   for k in ("reasoning_content", "reasoning") if k in m],
-               "thinking": body.get("thinking")}
+               "thinking": body.get("thinking"),
+               "system": "\n".join(_text(m.get("content")) for m in (body.get("messages") or []) if m.get("role") == "system")}
         with o.lock:
             o.requests.append(rec)
         if o.expect_key and auth != "Bearer " + o.expect_key:
