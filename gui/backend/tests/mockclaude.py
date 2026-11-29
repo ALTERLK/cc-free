@@ -30,7 +30,11 @@ Directives in the user's text drive it:
                             "hookctx: none" (initialize.hooks, DESIGN 9t)
   anything else             "mock: <text>"
 Tool inputs: Bash {"_fail": true} returns an error result; WebFetch {"_page": TEXT} returns TEXT as the page.
-Hooks registered in initialize: PostToolUse callbacks are called after each tool (matcher = a regex on the tool name).
+Hooks registered in initialize (DESIGN 9t/9u), like the engine: UserPromptSubmit before each message, PreToolUse before and
+PostToolUse after each tool (matcher = a regex on the tool name), Stop before each successful result (a "block" makes the
+mock say "mock-continued" and ask Stop again with stop_hook_active), PreCompact / SessionStart(compact) around /compact.
+transcript_path is <MOCK_HOME>\\projects\\<folder>\\<id>.jsonl, or <cwd>\\.mock-transcripts\\<id>.jsonl without MOCK_HOME.
+An --mcp-config server of type "sdk" is the host's own: its tools are called with control_request mcp_message.
 Environment: MOCK_INIT_DELAY=<seconds> delays the answer to `initialize` (the real engine needs ~3 s).
 
 G6 (PROTOCOL.md 18), only with MOCK_HOME=<config dir>: a transcript like the engine's in <MOCK_HOME>\\projects\\<folder>\\<id>.jsonl
@@ -513,6 +517,14 @@ def say(text, chunks=3, tokens=None):
 
 
 def result(ok_=True, reason="completed", text="", tools=0):
+    if ok_ and (STATE.get("hooks") or {}).get("Stop"):
+        for r in hook("Stop", {"stop_hook_active": False, "last_assistant_message": text}):
+            if r.get("decision") == "block":
+                STATE["hook_ctx"].append("STOP: %s" % r.get("reason"))
+                say("mock-continued")
+                hook("Stop", {"stop_hook_active": True, "last_assistant_message": "mock-continued"})
+                text = "mock-continued"
+                break
     emit({"type": "result", "subtype": "success" if ok_ else "error_during_execution", "is_error": not ok_, "duration_ms": 12,
           "duration_api_ms": 5, "num_turns": 1, "result": text if ok_ else None, "stop_reason": "end_turn" if ok_ else "tool_use",
           "session_id": SESSION, "total_cost_usd": 0.5, "usage": {"input_tokens": 10, "output_tokens": 5},
@@ -623,6 +635,52 @@ def refuse(name, tool_id, text, reason_type):
     user_event([{"type": "tool_result", "tool_use_id": tool_id, "content": text, "is_error": True}])
 
 
+def transcript_path():
+    if HOME:
+        return os.path.join(HOME, "projects", project_folder(CWD), SESSION + ".jsonl")
+    return os.path.join(CWD, ".mock-transcripts", SESSION + ".jsonl")
+
+
+def hook(event, fields, name=None, tool_id=None):
+    """Call the host's callbacks for one event; keeps each additionalContext as "EVENT: text"; -> the answers."""
+    out = []
+    for entry in (STATE.get("hooks") or {}).get(event) or []:
+        m = entry.get("matcher")
+        if m and name is not None and not re.fullmatch(m, name):
+            continue
+        for cid in entry.get("hookCallbackIds") or []:
+            rid = uid()
+            box = {"event": threading.Event(), "resp": None}
+            ANSWERS[rid] = box
+            inp = dict({"session_id": SESSION, "cwd": CWD, "transcript_path": transcript_path(), "hook_event_name": event,
+                        "permission_mode": STATE["mode"]}, **fields)
+            rq = {"subtype": "hook_callback", "callback_id": cid, "input": inp}
+            if tool_id:
+                rq["tool_use_id"] = tool_id
+            emit({"type": "control_request", "request_id": rid, "request": rq})
+            if not box["event"].wait(10):
+                continue
+            r = box["resp"] or {}
+            out.append(r)
+            hso = r.get("hookSpecificOutput") or {}
+            if hso.get("additionalContext"):
+                STATE["hook_ctx"].append("%s: %s" % (event, hso["additionalContext"]))
+    return out
+
+
+def sdk_call(server, tool, args, tool_id):
+    """The host's own MCP server (type "sdk"): tools/call wrapped in control_request mcp_message."""
+    rid = uid()
+    box = {"event": threading.Event(), "resp": None}
+    ANSWERS[rid] = box
+    emit({"type": "control_request", "request_id": rid, "request": {"subtype": "mcp_message", "server_name": server, "message": {
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": tool, "arguments": args}}}})
+    if not box["event"].wait(15):
+        return {"content": [{"type": "text", "text": "sdk server did not answer"}], "isError": True}
+    res = ((box["resp"] or {}).get("mcp_response") or {}).get("result") or {}
+    return res
+
+
 def post_hook(name, inp, response, tool_id):
     """The host's PostToolUse callbacks (initialize.hooks): like the engine, wait for each answer; keep the contexts."""
     for entry in (STATE.get("hooks") or {}).get("PostToolUse") or []:
@@ -672,11 +730,19 @@ def run_tool(name, inp, tool_id):
         inp, updates = d[1], d[2]
         meta = [{"id": tool_id, "permission_decision": {"decision": "accept", "source": "user_temporary"}}]
     time.sleep(0.02)
+    hook("PreToolUse", {"tool_name": name, "tool_input": inp, "tool_use_id": tool_id}, name=name, tool_id=tool_id)
     if name.startswith("mcp__"):
         server = name[5:].split("__", 1)[0]
         if server not in STATE["mcp"]:
             out = "Error: No such tool available: %s" % name
             user_event([{"tool_use_id": tool_id, "type": "tool_result", "content": out, "is_error": True}], out, meta)
+        elif (STATE["mcp"][server] or {}).get("type") == "sdk":
+            r = sdk_call(server, name.split("__", 2)[2], inp, tool_id)
+            content = [c for c in r.get("content") or [] if isinstance(c, dict)]
+            blk = {"tool_use_id": tool_id, "type": "tool_result", "content": content}
+            if r.get("isError"):
+                blk["is_error"] = True
+            user_event([blk], content, meta)
         elif (STATE["mcp"][server] or {}).get("type") == "stdio":
             try:
                 r = stdio_call(server, STATE["mcp"][server], name.split("__", 2)[2], inp)
@@ -794,10 +860,12 @@ def local_command(text):
         emit({"type": "system", "subtype": "session_title_changed", "title": args.strip(), "session_id": SESSION, "uuid": uid()})
         synthetic("Session renamed to: " + args.strip())
     elif name == "compact":
+        hook("PreCompact", {"trigger": "manual", "custom_instructions": args.strip() or None})
         emit({"type": "system", "subtype": "status", "status": "compacting", "session_id": SESSION, "uuid": uid()})
         emit({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": SESSION, "uuid": uid()})
         emit({"type": "system", "subtype": "compact_boundary", "session_id": SESSION, "uuid": uid(),
               "compact_metadata": {"trigger": "manual", "pre_tokens": 6163, "post_tokens": 3427}})
+        hook("SessionStart", {"source": "compact", "model": STATE["model"]})
         user_event("<local-command-stdout>Compacted </local-command-stdout>", replay=True)
         result(True, text="")
     else:
@@ -821,6 +889,7 @@ def turn(text, u=None):
         say("noted")
         result(True, text="noted")
         return
+    hook("UserPromptSubmit", {"prompt": text})
     user_event([{"type": "text", "text": text}], replay=True, u=u)
     d = DIRECTIVE.search(text)
     kind, arg = (d.group(1), d.group(2).strip()) if d else ("plain", text)

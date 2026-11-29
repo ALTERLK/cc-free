@@ -37,7 +37,7 @@ class Env:
             f.write("You are a plain chat assistant.")
         self.write_profiles(cfg_kw.pop("profiles", PROFILES))
         self.home = os.path.join(self.root, "home")                   # the engine's config dir (transcripts): never the real one
-        kw = dict(root=self.root, web_dir=os.path.join(self.root, "web"), home=self.home, engine_tmp=os.path.join(self.root, "tmp"), memory_helper=False, auto_judge=False,
+        kw = dict(root=self.root, web_dir=os.path.join(self.root, "web"), home=self.home, engine_tmp=os.path.join(self.root, "tmp"), memory_helper=False, auto_judge=False, experience=False,
                   engine_argv_prefix=(sys.executable, "-I", "-X", "utf8", MOCK), manage_gateway=False, init_timeout=20.0)
         # never the real port 4010: the user's own gateway may be running there (a "gateway down" test would then see it)
         with socket.socket() as s:

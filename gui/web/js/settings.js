@@ -659,6 +659,157 @@
       return sec("judge", "自动模式", ...out);
     }
 
+    /* ---- DESIGN 9u: experience. The seed pack and the per-model notes go into every engine's system prompt; rules learned
+     * from the user's corrections become active after they come up twice or when adopted here; with each message the
+     * memory notes and rules that fit it are delivered; before a turn ends, the finish check asks for a test once. ---- */
+    let exp = null, expProblem = "", expPoll = 0, expSeed = false, expEdit = null, expAdd = false;
+    async function loadExp() {
+      try { exp = await CF.api.get("/api/experience"); expProblem = ""; }
+      catch (e) { expProblem = e.message || "读取失败"; }
+      render(true);
+      clearTimeout(expPoll);
+      if (exp && (exp.busy || exp.queued) && dlg.el.isConnected) expPoll = setTimeout(loadExp, 2000);
+    }
+    dlg.done.then(() => clearTimeout(expPoll));
+    async function expPost(what, body, okText) {
+      let r = null;
+      try {
+        r = await CF.api.post("/api/experience/" + what, body);
+        if (r && r.ok === false) CF.toast(r.error || "没有成功");
+        else if (okText) CF.toast(okText);
+      } catch (e) { CF.toast(e.message || "失败"); }
+      await loadExp();
+      return r;
+    }
+    const EXP_SRC = { learned: "从纠正里学到", user: "你加的", import: "导入的" };
+    const EXP_ST = { active: "生效", candidate: "候选", off: "已关" };
+    const splitKw = (v) => String(v || "").split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean);
+    function expWhen(r) {
+      const w = r.when || {};
+      const bits = [];
+      if ((w.keywords || []).length) bits.push("提到 " + w.keywords.join("、"));
+      if ((w.tools || []).length) bits.push("用 " + w.tools.join("、"));
+      if ((w.paths || []).length) bits.push("碰到 " + w.paths.join("、"));
+      return bits.length ? bits.join(" 或 ") + " 时" : "每次都带";
+    }
+    function expRuleEl(r) {
+      if (expEdit && expEdit.id === r.id) {
+        const doEl = h("textarea", { rows: "3", class: "full", "aria-label": "经验内容", value: expEdit.do });
+        doEl.value = expEdit.do;
+        doEl.addEventListener("input", () => { expEdit.do = doEl.value; });
+        const kw = h("input", { class: "full", placeholder: "什么时候送（关键词、文件、工具名，逗号分隔；空 = 每次都带）", "aria-label": "触发词", value: expEdit.kw });
+        kw.addEventListener("input", () => { expEdit.kw = kw.value; });
+        const save = btn("保存", async () => {
+          const words = splitKw(expEdit.kw);
+          const when = { keywords: words.filter((x) => !/[*\\/.]/.test(x) && !/^[A-Z]\w+$/.test(x)),
+            paths: words.filter((x) => /[*\\/.]/.test(x)), tools: words.filter((x) => /^[A-Z]\w+$/.test(x)) };
+          const res = await expPost("rule", { id: r.id, do: expEdit.do.trim(), when }, "已保存");
+          if (res && res.ok !== false) { expEdit = null; render(true); }
+        });
+        return h("div", { class: "mdl" }, h("div", { class: "add-form" }, doEl, kw,
+          h("div", { class: "set-actions full" }, save, btn("取消", () => { expEdit = null; render(true); }, "ghost"))));
+      }
+      const chips = [h("span", { class: "chip" + (r.status === "active" ? " ok" : ""), text: EXP_ST[r.status] || r.status })];
+      if (r.stale) chips.push(h("span", { class: "chip warn", text: "很久没用到" }));
+      const acts = [];
+      if (r.status !== "active") acts.push(btn(r.status === "candidate" ? "采纳" : "打开", () => expPost("rule", { id: r.id, status: "active" }, "已生效"), "ghost"));
+      else acts.push(btn("关闭", () => expPost("rule", { id: r.id, status: "off" }, "已关闭"), "ghost"));
+      acts.push(btn("编辑", () => {
+        const w = r.when || {};
+        expEdit = { id: r.id, do: r.do, kw: [].concat(w.keywords || [], w.paths || [], w.tools || []).join("，") };
+        render(true);
+      }, "ghost"));
+      acts.push(btn("删除", async () => {
+        if (await CF.confirm({ title: "删除这条经验？", text: r.do, ok: "删除", danger: true })) expPost("rule", { id: r.id, delete: true }, "已删除");
+      }, "ghost danger-text"));
+      const meta = [expWhen(r), EXP_SRC[r.source] || r.source, "用到 " + (r.hits || 0) + " 次"];
+      if (r.source === "learned") meta.push("出现 " + (r.count || 1) + " 次");
+      if (r.why) meta.push("原因：" + r.why);
+      return h("div", { class: "mdl" },
+        h("div", { class: "mdl-h" }, ...chips, h("span", { class: "sp" }), ...acts),
+        h("div", { class: "rule-t", text: r.do }),
+        h("div", { class: "set-d", text: meta.join(" · ") }));
+    }
+    function expAddForm() {
+      const doEl = h("textarea", { rows: "3", class: "full", placeholder: "做法，例如：这个项目的测试用 python -X utf8 run_tests.py 跑", "aria-label": "新经验" });
+      const kw = h("input", { class: "full", placeholder: "什么时候送（关键词、文件、工具名，逗号分隔；空 = 每次都带）", "aria-label": "触发词" });
+      const go = btn("添加", async () => {
+        const words = splitKw(kw.value);
+        const when = { keywords: words.filter((x) => !/[*\\/.]/.test(x) && !/^[A-Z]\w+$/.test(x)),
+          paths: words.filter((x) => /[*\\/.]/.test(x)), tools: words.filter((x) => /^[A-Z]\w+$/.test(x)) };
+        const res = await expPost("add", { do: doEl.value.trim(), when }, "已添加，马上生效");
+        if (res && res.ok) { expAdd = false; render(true); }
+      });
+      return h("div", { class: "add-form" }, doEl, kw, h("div", { class: "set-actions full" }, go, btn("取消", () => { expAdd = false; render(true); }, "ghost")));
+    }
+    function expExport() {
+      const rules = (exp.rules || []).map((r) => ({ when: r.when, do: r.do, why: r.why, status: r.status }));
+      const blob = new Blob([JSON.stringify({ cc_free_experience: 1, rules }, null, 1)], { type: "application/json" });
+      const a = h("a", { href: URL.createObjectURL(blob), download: "cc-free-experience.json" });
+      document.body.append(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    function expImport() {
+      const f = h("input", { type: "file", accept: ".json,application/json" });
+      f.addEventListener("change", async () => {
+        const file = f.files && f.files[0];
+        if (!file) return;
+        let doc;
+        try { doc = JSON.parse(await file.text()); } catch (e) { CF.toast("不是 JSON 文件"); return; }
+        const rules = Array.isArray(doc) ? doc : doc && Array.isArray(doc.rules) ? doc.rules : null;
+        if (!rules) { CF.toast("文件里没有经验列表"); return; }
+        const r = await expPost("import", { rules }, null);
+        if (r && r.ok) CF.toast("导入了 " + r.added + " 条（没标状态的先作为候选）");
+      });
+      f.click();
+    }
+    const EXP_LOG_SIG = { correction: "你纠正了它", fixed: "出错后改对", stopped: "你中途停下" };
+    function expSec() {
+      if (!exp) return sec("experience", "经验", expProblem ? note("读不到经验设置：" + expProblem, "warn") : note("正在读取…"),
+        expProblem ? btn("重试", () => { expProblem = ""; render(true); loadExp(); }) : null);
+      const s = exp.settings || {};
+      const onoff = (key, title, desc, onText, offText) => row(title, desc, seg([["on", "打开"], ["off", "关闭"]], s[key] ? "on" : "off",
+        (v) => expPost("settings", { [key]: v === "on" }, v === "on" ? onText : offText)));
+      const out = [
+        note("让模型少走弯路：一份写好的「经验包」（Windows 路径、编码、先读再改、改完要验证…）和按模型准备的提醒，每个对话一开始就带上；"
+          + "你纠正过它的地方会被提炼成一条条经验，同一条出现两次、或你点了「采纳」才生效；你每发一条消息，cc-free 会把相关的记忆和经验一起送给模型，不用它自己去翻。"),
+        onoff("seed", "经验包", "每个对话的系统提示词里带上下面这份经验包和这个模型的提醒（约 1 千 token，服务商会缓存）。新开的对话生效。", "已打开经验包", "已关闭经验包"),
+        onoff("deliver_memory", "每条消息送上相关记忆", "按你这条消息里的词和文件名挑最相关的几条记忆，连同正文送给模型；同一条在一个对话里只送一次。不调用模型。", "已打开", "已关闭"),
+        onoff("finish_check", "结束前自检", "这一轮改了代码却没跑过测试或程序，就请模型先验证再结束；每轮最多提醒一次。", "已打开结束前自检", "已关闭结束前自检"),
+        onoff("learn", "从纠正里学习", "一轮里你纠正了它、它出错后又改对、或你中途停下时，让记忆用的模型提炼经验（每次约 2–4 千 token）。", "已打开学习", "已关闭学习"),
+        h("div", { class: "set-actions" }, btn(expSeed ? "收起经验包" : "查看经验包", () => { expSeed = !expSeed; render(true); }, "ghost")),
+      ];
+      if (expSeed) out.push(h("pre", { class: "eg-pre mem-pre", text: exp.seed || "" }));
+      if (exp.active === false) out.push(note("这次启动关掉了经验（测试配置）。", "warn"));
+      if (exp.busy || exp.queued) out.push(note("正在提炼经验…" + (exp.queued ? "（还有 " + exp.queued + " 件排着）" : "")));
+      const rules = (exp.rules || []).slice().sort((a, b) => (a.status === "candidate" ? 0 : a.status === "active" ? 1 : 2)
+        - (b.status === "candidate" ? 0 : b.status === "active" ? 1 : 2) || (b.updated || 0) - (a.updated || 0));
+      out.push(h("div", { class: "set-t rule-h", text: "学到的经验" + (rules.length ? "（" + rules.length + " 条）" : "") }));
+      if (!rules.length) out.push(note("还没有。你纠正过它几次之后，这里会出现候选的经验。"));
+      else out.push(h("div", { class: "mdl-list" }, rules.map(expRuleEl)));
+      if (expAdd) out.push(expAddForm());
+      out.push(h("div", { class: "set-actions" },
+        expAdd ? null : btn("添加一条", () => { expAdd = true; render(true); }, "ghost"),
+        btn("导入…", expImport, "ghost"), rules.length ? btn("导出", expExport, "ghost") : null, btn("刷新", () => loadExp(), "ghost")));
+      const log = (exp.log || []).filter((e) => e.op === "learn").slice(0, 10);
+      if (log.length) {
+        out.push(h("div", { class: "set-t rule-h", text: "最近的学习" }));
+        log.forEach((e) => {
+          const text = e.error ? "没有完成：" + e.error
+            : (e.added || []).length || (e.repeated || []).length
+              ? [(e.added || []).length ? "新候选：" + e.added.join("；") : "", (e.repeated || []).length ? "又出现：" + e.repeated.join("；") : ""].filter(Boolean).join(" · ")
+              : "这一轮没有新经验";
+          const sig = (e.signals || []).map((k) => EXP_LOG_SIG[k] || k).join("、");
+          out.push(h("div", { class: "rule" }, h("div", { class: "rule-l" },
+            h("div", { class: "rule-t" + (e.error ? " warn-text" : ""), text: text }),
+            h("div", { class: "rule-d", text: CF.fullTime(e.t) + (sig ? " · " + sig : "") + (e.tokens_in != null ? " · " + e.tokens_in + " + " + (e.out || 0) + " tokens" : "") }))));
+        });
+      }
+      out.push(note("经验存在 cc-free 的 gui\\experience.json，只在这台电脑上；像密钥的内容不会被记下。生效的经验带触发条件的在相关时刻送给模型，没有条件的在新对话开始时进系统提示词。"));
+      return sec("experience", "经验", ...out);
+    }
+
     let focusUntil = 0;                                // opened at a section: keep it in view while the sections above load
     function render(keepScroll) {
       const el = bodyEl();
@@ -1032,6 +1183,7 @@
       out.push(...modelSecs());
       out.push(connSec());
       out.push(memSec());
+      out.push(expSec());
 
       if (gw) {
         const go = btn("检查 / 启动网关", async () => {
@@ -1071,6 +1223,7 @@
     loadConn();
     loadMem();
     loadJudge();
+    loadExp();
     loadEngine();
     loadPrivacy();
     if (focusSection && /^[a-z]+$/.test(focusSection)) {

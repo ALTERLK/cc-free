@@ -720,6 +720,8 @@ button.act-step:hover { background: var(--bg-hover); }
 .add-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
 .add-form input, .cat-q { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); font: 13px var(--sans); min-width: 0; }
 .add-form .full { grid-column: 1 / -1; }
+.add-form textarea { padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); font: 13px/1.5 var(--sans); min-width: 0; resize: vertical; }
+.add-form textarea:focus { outline: none; border-color: var(--accent); }
 .cat-q { width: 100%; }
 .cat-list { max-height: 320px; overflow: auto; }
 .cat-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 9px; }

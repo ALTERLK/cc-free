@@ -3919,6 +3919,8 @@ def _assess(tool, inp, ctx):
         return ask("启动多代理工作流（会花更多 token）")
     if tool in ("EnterWorktree", "ExitWorktree"):
         return ask("git worktree（%s）" % tool)
+    if tool in ("mcp__ccfree__search_history", "mcp__ccfree__read_history"):
+        return safe("查以前的对话（cc-free 自己的只读工具）")       # DESIGN 9u: selftools.py, answered by the backend
     if tool.startswith("mcp__"):
         return _assess_mcp(tool, ctx, inp)
     return ask("不认识的工具：%s" % tool)

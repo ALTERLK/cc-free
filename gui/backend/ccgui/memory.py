@@ -35,6 +35,11 @@ MAX_MEMORY_CHARS = 12000     # characters of existing memory sent with it
 MAX_ITEMS = 4                # new / changed memories per pass
 KEEP_BACKUPS = 30
 DEFAULTS = {"enabled": True, "profile": None, "consolidate_every": 15}
+USER_PROJECT = "cc-free-user"   # DESIGN 9u 3b: <config>\\projects\\cc-free-user\\memory = what holds in every project
+
+
+def user_dir(config_home):
+    return os.path.join(config_home, "projects", USER_PROJECT, "memory")
 
 EXTRACT_SYSTEM = """You maintain the long-term memory of a coding assistant. It is a folder of small Markdown notes that \
 every future conversation starts with. Read the new part of a conversation and decide what is worth keeping for FUTURE \
@@ -57,8 +62,10 @@ the language the user writes in. One note = one fact; keep it short.
 
 Answer with JSON only:
 {"save": [{"name": "kebab-case-id", "title": "short title", "description": "one line used to decide relevance", \
-"type": "user|feedback|project|reference", "body": "the fact; for feedback/project add a line **Why:** and a line \
-**How to apply:**"}]}
+"type": "user|feedback|project|reference", "scope": "user|project", "body": "the fact; for feedback/project add a \
+line **Why:** and a line **How to apply:**"}]}
+scope "user": true about the user in every project (who they are, language, general preferences and habits); scope \
+"project": everything about this project.
 Use {"save": []} when nothing is worth keeping (the usual case). At most %d notes.""" % MAX_ITEMS
 
 CONSOLIDATE_SYSTEM = """You tidy the long-term memory of a coding assistant: a folder of small Markdown notes. Merge notes \
@@ -263,7 +270,8 @@ def clean_items(raw, limit=MAX_ITEMS):
             refused += 1
             continue
         items.append({"name": name, "title": " ".join(str(it.get("title") or name).split())[:80],
-                      "description": " ".join(str(it.get("description") or "").split())[:200], "type": typ, "body": body[:4000]})
+                      "description": " ".join(str(it.get("description") or "").split())[:200], "type": typ, "body": body[:4000],
+                      "scope": "user" if str(it.get("scope") or "").lower() == "user" else "project"})
         if len(items) >= limit:
             break
     return items, refused
@@ -439,6 +447,8 @@ class MemoryService:
     def _backup(self, folder, why):
         stamp = time.strftime("%Y%m%d-%H%M%S") + "-%03d" % (int(time.time() * 1000) % 1000)
         dst = os.path.join(self.backup_dir, stamp)
+        while os.path.exists(dst):                       # two folders backed up in the same millisecond (9u: user + project)
+            dst += "b"
         os.makedirs(dst, exist_ok=True)
         if os.path.isdir(folder.path):
             for fn in os.listdir(folder.path):
@@ -581,16 +591,27 @@ class MemoryService:
                 self._save()
             return
         folder = Folder(d)
-        user = "Existing memory:\n%s\n\nNew part of the conversation:\n%s" % (folder.prompt_view(), text)
+        ufolder = Folder(user_dir(self.cfg.config_home()))
+        same = os.path.normcase(folder.path) == os.path.normcase(ufolder.path)
+        user = "Existing memory of this project:\n%s\n\nExisting memory about the user (all projects):\n%s\n\n" \
+               "New part of the conversation:\n%s" % (folder.prompt_view(), "(same folder)" if same else
+                                                     ufolder.prompt_view(limit=6000), text)
         doc, usage = self._ask(EXTRACT_SYSTEM, user, "extract")
         items, refused = clean_items((doc or {}).get("save"))
         with self.lock:
             self.state["cursors"][sid] = last
             files, bk = [], None
-            if items:
+            proj = [i for i in items if same or i["scope"] != "user"]
+            mine = [i for i in items if not same and i["scope"] == "user"]
+            if proj:
                 bk = self._backup(folder, "extract")
-                files = folder.write(items)
+                files = folder.write(proj)
                 self.state["since"][d] = int(self.state["since"].get(d, 0)) + len(files)
+            if mine:                                      # (each folder has its own backup, so each can be undone)
+                ubk = self._backup(ufolder, "extract")
+                ufiles = ufolder.write(mine)
+                self._log(op="extract", sid=sid, dir=ufolder.path, files=ufiles, titles=[i["title"] for i in mine],
+                          refused=0, backup=ubk, tokens_in=None, out=None, bad_answer=False)
             self._save()
         self._log(op="extract", sid=sid, dir=d, files=files, titles=[i["title"] for i in items], refused=refused,
                   backup=bk, tokens_in=usage.get("in"), out=usage.get("out"), bad_answer=doc is None)

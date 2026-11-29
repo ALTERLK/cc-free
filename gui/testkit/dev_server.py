@@ -11,6 +11,7 @@ Stop it with Ctrl+C / Ctrl+Break, or by creating the file  gui\\testkit\\run\\de
 import argparse
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -24,6 +25,7 @@ from harness import ROOT, RUN, Stack  # noqa: E402
 from fake_upstream import FakeUpstream  # noqa: E402
 from fake_mcp import FakeMcp  # noqa: E402
 from ccgui.config import Config  # noqa: E402
+from ccgui.memory import user_dir  # noqa: E402
 from ccgui.manager import SessionManager  # noqa: E402
 from ccgui.server import App, make_server  # noqa: E402
 
@@ -75,6 +77,16 @@ def dev_judge(profile, system, user, purpose):
         {"decision": "block" if block else "allow", "reason": "你没要求推送到远程仓库" if block else "符合你的要求"}, ensure_ascii=False)}
 
 
+def dev_learn(profile, system, user, purpose):
+    """DESIGN 9u preview: a stand-in for the experience learner - a correction about paths gives a rule, others none."""
+    sig = user.split("Signals:", 1)[-1].split("New part of the conversation:", 1)[0]
+    rules = []
+    if "corrected" in sig:
+        rules.append({"when": {"keywords": ["路径"], "tools": ["Bash"]}, "do": "在 Bash 里写 Windows 路径用正斜杠，或者加引号",
+                      "why": "演示：用户纠正过反斜杠被吃掉"})
+    return {"ok": True, "usage": {"in": 2100, "out": 60}, "text": json.dumps({"rules": rules}, ensure_ascii=False)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4021)
@@ -100,7 +112,7 @@ def main():
     cfg = Config(root=ROOT, work_dir=stack.work, profiles_file=stack.profiles_file, manage_gateway=False, gateway_port=stack.gw_port, init_timeout=90,
                  engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home, "GIT_CEILING_DIRECTORIES": RUN}, connector_urls={"github": mcp.url},
                  computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")],
-                 judge_complete=dev_judge)
+                 judge_complete=dev_judge, experience_complete=dev_learn)
     mem = os.path.join(cfg.config_home(), "projects", "E--demo", "memory")      # memory helper: something to look at
     os.makedirs(mem, exist_ok=True)
     for fn, name, typ, desc, body in (
@@ -110,7 +122,21 @@ def main():
             fh.write("---\nname: %s\ndescription: %s\nmetadata:\n  type: %s\n---\n\n%s\n" % (name, desc, typ, body))
     with open(os.path.join(mem, "MEMORY.md"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("- [Reply in Chinese](reply-in-chinese.md) — 回复用中文\n- [Demo project](demo-project.md) — Python 3.12\n")
+    # DESIGN 9u: memory the real engine's project folder and the user-level folder hold, delivered with matching messages
+    for folder, notes in ((os.path.join(cfg.config_home(), "projects", re.sub(r"[^A-Za-z0-9]", "-", stack.work), "memory"),
+                           [("calc-sub-bug.md", "calc-sub-bug", "project", "calc.py 的 add 以前写成了减法",
+                             "calc.py 里 add() 曾经误写成 a - b，test_calc.py 的 test_add 会抓到。")]),
+                          (user_dir(cfg.config_home()),
+                           [("answer-in-chinese.md", "answer-in-chinese", "user", "用中文回答，结尾给个简短总结", "所有回答用中文。")])):
+        os.makedirs(folder, exist_ok=True)
+        for fn, name, typ, desc, body in notes:
+            with open(os.path.join(folder, fn), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("---\nname: %s\ndescription: %s\nmetadata:\n  type: %s\n---\n\n%s\n" % (name, desc, typ, body))
     manager = SessionManager(cfg)
+    if not manager.experience.view()["rules"]:                   # experience: something to look at in Settings
+        manager.experience.add_rule({"do": "改 calc.py 之后先跑 python -m unittest test_calc", "when": {"keywords": ["calc"]}})
+        manager.experience.add_rule({"do": "删除文件前先列出要删的文件给用户看", "why": "演示：候选"}, source="learned",
+                                    status="candidate")
     app = App(cfg, manager, DevGateway(stack.gw_port, a.gateway_down), token=a.token)
     httpd = make_server(app, a.port)
     stop = threading.Event()
