@@ -88,6 +88,15 @@ def main():
     cfg = Config(root=ROOT, work_dir=stack.work, profiles_file=stack.profiles_file, manage_gateway=False, gateway_port=stack.gw_port, init_timeout=90,
                  engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home}, connector_urls={"github": mcp.url},
                  computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")])
+    mem = os.path.join(cfg.config_home(), "projects", "E--demo", "memory")      # memory helper: something to look at
+    os.makedirs(mem, exist_ok=True)
+    for fn, name, typ, desc, body in (
+            ("reply-in-chinese.md", "reply-in-chinese", "feedback", "回复都用中文", "回复都用中文。\n\n**Why:** 用户要求。"),
+            ("demo-project.md", "demo-project", "project", "演示项目用 Python 3.12，测试放在 tests/", "演示项目用 Python 3.12。")):
+        with open(os.path.join(mem, fn), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("---\nname: %s\ndescription: %s\nmetadata:\n  type: %s\n---\n\n%s\n" % (name, desc, typ, body))
+    with open(os.path.join(mem, "MEMORY.md"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("- [Reply in Chinese](reply-in-chinese.md) — 回复用中文\n- [Demo project](demo-project.md) — Python 3.12\n")
     manager = SessionManager(cfg)
     app = App(cfg, manager, DevGateway(stack.gw_port, a.gateway_down), token=a.token)
     httpd = make_server(app, a.port)

@@ -201,6 +201,7 @@ class _Handler(BaseHTTPRequestHandler):
                "tools": [t.get("function", {}).get("name") for t in body.get("tools") or []],
                "max_tokens": body.get("max_tokens"), "aborted": False,
                "reasoning_effort": body.get("reasoning_effort"),
+               "response_format": body.get("response_format"),
                "images": [(m.get("role"), sum(1 for p in m["content"] if isinstance(p, dict) and p.get("type") == "image_url"))
                           for m in (body.get("messages") or []) if isinstance(m.get("content"), list)
                           and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])],

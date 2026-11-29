@@ -307,6 +307,33 @@ class G7(unittest.TestCase):
         self.assertEqual((r["ok"], r["has_key"]), (False, False))
         self.assertEqual(self.admin_call("/_cc/models", {"provider": "nope"})[0], 404)
 
+    def test_admin_complete_for_the_memory_helper(self):
+        hidden = "MEMORY-TEXT-NOT-FOR-THE-LOG"
+        s, r, raw = self.admin_call("/_cc/complete", {"profile": "normal", "system": "sys " + hidden, "user": "u " + hidden,
+                                                      "json": True, "purpose": "extract"})
+        self.assertEqual(s, 200)
+        self.assertTrue(r["ok"], r)
+        self.assertIn("mock-ok upstream=A model=a-real msgs=2", r["text"])
+        self.assertEqual(sorted(r["usage"]), ["in", "out"])
+        rec = self.A.requests[-1]
+        self.assertEqual((rec["roles"], rec["tools"], rec["stream"]), ("s,u", [], False))
+        self.assertEqual(rec["response_format"], {"type": "json_object"})
+        s, r, raw = self.admin_call("/_cc/complete", {"profile": "glm", "user": "u"})
+        self.assertIn("upstream=B model=glm-real", r["text"], "each profile uses its own provider and key")
+        self.assertIsNone(self.B.requests[-1]["response_format"])
+        self.assertNotIn("keyB", raw)
+        self.assertEqual(self.admin_call("/_cc/complete", {"profile": "nope", "user": "u"})[1]["status"], 404)
+        self.assertEqual(self.admin_call("/_cc/complete", {"profile": "normal", "user": ""})[1]["status"], 400)
+        self.set_key(None)
+        self.assertEqual(self.admin_call("/_cc/complete", {"profile": "glm", "user": "u"})[1]["status"], 401)
+        self.assertEqual(self.admin_call("/_cc/complete", {"profile": "normal", "user": "u"}, token="wrong")[0], 401)
+        time.sleep(0.2)
+        with open(os.path.join(self.gw.dir, "gw.log"), encoding="utf-8") as fh:
+            log = fh.read()
+        self.assertNotIn(hidden, log)
+        self.assertIn("POST /_cc/complete 200 profile=normal purpose=extract", log)
+        self.assertNotIn("keyA", log)
+
     def test_log_has_no_keys(self):
         self.send("glm", [user(text("hi"), img())])
         self.admin_call("/_cc/test", {"provider": "anon"})

@@ -94,6 +94,21 @@ foreach ($p in 'NO_PROXY', 'no_proxy') {     # never send loopback gateway traff
 $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
 $env:DISABLE_TELEMETRY = '1'
 $env:DISABLE_AUTOUPDATER = '1'
+# 4b) The egress guard (gateway\egress.py, DESIGN 9r): every https connection the engine opens to the internet goes through
+#     the gateway's guard, which refuses Anthropic's hosts and the engine's telemetry and passes everything else untouched.
+#     The switches above are the engine's own promise; the guard does not depend on it. No guard -> no engine (fail closed).
+$egPort = 0
+try {
+    $rq = [System.Net.HttpWebRequest]::Create($cfg['BASE_URL'].TrimEnd('/') + '/_egress')
+    $rq.Proxy = $null
+    $rq.Timeout = 4000
+    $rq.Headers.Add('Authorization', 'Bearer ' + $cfg['AUTH_TOKEN'])
+    $resp = $rq.GetResponse()
+    try { $egPort = [int]((New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd() | ConvertFrom-Json).port } finally { $resp.Close() }
+} catch { Stop-Launcher "the gateway's egress guard does not answer - start (or restart) the gateway first (gateway\start-gateway.bat)" }
+if ($egPort -lt 1 -or $egPort -gt 65535) { Stop-Launcher "the gateway named no egress guard port" }
+$env:HTTPS_PROXY = 'http://127.0.0.1:' + $egPort
+$env:https_proxy = $env:HTTPS_PROXY
 # Optional (set by the GUI backend only): CC_FREE_FILE_CHECKPOINTS=1 turns on the engine's file checkpoints in headless
 # mode, so the GUI can put files back as they were at an earlier message. Step 1 cleared every CLAUDE* variable, so the
 # switch is re-added here on purpose; the backups go to the cc-free config dir chosen above (never ~/.claude).

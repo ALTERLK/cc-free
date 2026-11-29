@@ -241,6 +241,13 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 - `initialize` / `system/init` 多了 `sandbox_enabled`，`system/init` 还多了 `served_by_anthropic`。
 - 转录里 `api-request` 行多了 `echoWireToolInputs`、`thread`，`user` 行多了 `rowSource`、`sentAtMs`（`history.py` 只按已知字段读，多出来的忽略）。
 
+**2.1.332 的出网实测（2026-11-29，DESIGN 9r）**：完整检查全程开着网关的出网守门（记录模式）+ 每 0.5 秒看一遍引擎进程的 TCP 连接。
+
+- 第一次：引擎自己 0 次外连，0 次试图连 Anthropic 或遥测（守门 0 次拦截）。唯一经守门出去的是 3 次 `registry.npmmirror.com:443`，来自 `g5_probe` 让引擎执行的 `npm test`：npm 的更新提示按用户自己的 `.npmrc` 去镜像查 npm 新版本，不是引擎发的。网络一项据此改成：只有守门拦下的连接（引擎想连 Anthropic / 遥测）和引擎进程绕过守门的直连才算失败，命令经守门放行的连接只列出来；检查的环境里加 `npm_config_update_notifier=false`。
+- 第二次：28 项全过，守门一条连接记录都没有，连接采样没看到引擎进程连任何非本机地址。
+- 结论：在 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`DISABLE_TELEMETRY=1`、`DISABLE_AUTOUPDATER=1` 之下，2.1.332 在离线检查覆盖的这些用法里不主动联网，不需要再补开关（计划第 1 部分 ②）。引擎程序里写着的 `api.anthropic.com`、`claude.ai`、`mcp-proxy.anthropic.com`、datadog 采集地址、`storage.googleapis.com` 这次都没被碰到；以后哪个版本开始碰，守门会挡下，升级检查会判没通过。
+- 覆盖不到的：检查用的是假模型，没让引擎用网页搜索、网页抓取这类联网工具（用到时它们的连接经守门放行，Anthropic 的地址照样挡）；用户的旧插件目录 `~\.cc-free\plugins\marketplaces\claude-plugins-official\.gcs-sha` 是 11-19 第一次启动时从 Google 云存储拉的，那之后没有再拉，现在也会被守门挡下。
+
 ```powershell
 Set-Location E:\cc-free\gui\g0
 python -I -X utf8 g0_probe.py            # 全部探针（约 4 分钟，免费、离线）
@@ -534,3 +541,10 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - Q52（`e2e_offline.py` 8j + `g0\g10_probe6.py`，2026-11-27）：**项目里的 `endpoint.env` 用 `@endpoint.env` 提到时会被引擎读进去、发给模型**：`@` 不经过 cc-free 的权限回调，原来的 deny 规则只写了 cc-free 自己那几个密钥文件的绝对路径。按文件名的规则 `Read(**/endpoint.env)`、`Read(**/.env.*)`、`Read(**/*.pem)` 等对 `@` 有效（相对路径、`./`、带引号的绝对路径三种写法都挡住；对照的 `notes.txt` 照常发出）。`policy.deny_rules` 现在带上 `KEY_FILE_NAMES` 这一组（和 `@` 列表、拖进来的附件用的同一类名字）。
 
 - Q53（`g0\g10_probe7.py`–`g10_probe9.py`，2026-11-27，免费）：**改自动压缩窗口**。引擎有本地命令 `/autocompact [auto|<tokens>]`（≥100k，可写 200 表示 20 万）：对正在运行的引擎立刻生效（`get_context_usage` 的窗口和阈值都变，下一轮超过新阈值就自动压缩——15 万时实测触发了 compacting），不发模型请求，另一个同时运行的引擎不受影响；**但它把值写进引擎配置目录的 `settings.json`（`modelSettings.<model>.autoCompactWindow`）**，之后不带 `--autocompact` 启动的引擎都会用它（带 `--autocompact auto` 或 N 的不受影响）。`apply_flag_settings {modelSettings:{…:{autoCompactWindow:N}}}` 返回成功但**不生效**（显示和实际压缩都不变）。所以 cc-free 改阈值 = 带新 `--autocompact` 重启并 `--resume`，并且每次启动都显式带 `--autocompact`。`get_context_usage` 的列表项：`memoryFiles[{path,type,tokens}]`、`mcpTools[{name,serverName,tokens,isLoaded}]`、`agents[{agentType,source,tokens}]`、`skills{totalSkills,includedSkills,tokens,skillFrontmatter[…]}`、`deferredBuiltinTools[{name,tokens,isLoaded}]`。
+
+## 24. 记忆（2026-11-29）
+
+- `system/init` 带 `memory_paths: {"auto": "<配置目录>\projects\<项目>\memory\"}`；项目名按 git 根目录算（`E:\cc-free` 下任何子目录 → `E--cc-free`）。记忆文件是带 front matter（`name`、`description`、`metadata.type`）的 `.md`，`MEMORY.md` 是索引，每个新对话都会读。
+- deepseek 在引擎里：明说"记住"会写记忆（先 Glob / ls 看目录，再 Write 文件和 `MEMORY.md`）；随口提到的事不记；回忆时会再读一遍记忆文件（多几次请求）。
+- 引擎的自动整理（`autoDreamEnabled`）要服务端开关 `tengu_onyx_plover`，`CLAUDE_CODE_POST_TURN_MEMORY` 是托管环境内部功能：cc-free 都不用，自己做（DESIGN 9q）。
+- 网关管理接口 `POST /_cc/complete`：`{profile, system, user, max_tokens?, json?, purpose?}` → `{ok, text, usage:{in,out}}` 或 `{ok:false, status, error}`（未知档案 404、没 key 401、空或太长 400）。HTTP 状态总是 200，错误看 `ok`。

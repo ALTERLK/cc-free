@@ -31,6 +31,7 @@ import time
 import uuid
 
 from . import policy
+from .compat import note_unknown
 from .connectors import STOP_MARK
 from .backup import TooBig
 from .config import BACKEND_MODES, ENGINE_FLAGS, ENGINE_MODE, LAUNCH_MODE, MODES, TASK_TOOLS
@@ -150,7 +151,12 @@ class Session:
         self.on_window = None                    # G10, set by the manager: (session id, window or None) -> remember it
         self.crashes = []
         self.gateway_hook = None                 # set by the manager: () -> notice text or None
+        self.engine_version = None               # 9r: an installed engine version this conversation runs on (None: the one in use)
+        self.engine_ran = None                   # the version the running engine was started from (for the trial)
+        self.engine_hook = None                  # 9r, set by the manager: (version, started ok) -> notice text or None
+        self.engine_of = None                    # 9r, set by the manager: () -> the version in use
         self.on_title = None                     # G10, set by the manager: (session id, name) when the engine renamed it
+        self.on_turn_end = None                  # memory helper, set by the manager: (session id, memory folder)
         self.commands = []                       # G10: the engine's slash commands (initialize)
         self.settings_file = None
         self.final = False                       # close() was called: never restarted again
@@ -283,6 +289,14 @@ class Session:
         except OSError:
             env.pop("CC_FREE_TMPDIR", None)
         env["CC_FREE_CWD"] = self.cwd
+        if self.engine_version:                   # 9r: "用 2.1.340 开一个对话": cc-free.ps1 starts exactly this version
+            env["CC_FREE_ENGINE"] = self.engine_version
+        else:
+            env.pop("CC_FREE_ENGINE", None)
+        try:
+            self.engine_ran = self.engine_version or (self.engine_of() if self.engine_of else None)
+        except Exception:                         # noqa: BLE001 - only the trial bookkeeping needs it
+            self.engine_ran = None
         if self.profile.legacy:
             env.pop("CC_FREE_PROFILE", None)
         else:
@@ -322,8 +336,11 @@ class Session:
                                  for c in cmds if isinstance(c, dict) and c.get("name")][:200]
         except (EngineGone, TimeoutError) as e:
             if gen == self.gen:
+                self._started(False)
                 self._fail("引擎没有完成初始化（%s）。%s" % (e, self._why()))
             return
+        if gen == self.gen:
+            self._started(True)
         if mcpw is not None:                              # G8: the connectors; a failure is a note, the engine runs anyway
             try:
                 r = mcpw.wait(60)
@@ -434,6 +451,9 @@ class Session:
         if t == "_text":
             self.launcher_text.append(ev.get("text", ""))
             return
+        if t == "control_request" and (ev.get("request") or {}).get("subtype") != "can_use_tool":
+            self._unknown_request(ev, gen)
+            return
         with self.lock:
             if gen != self.gen:
                 return
@@ -449,7 +469,10 @@ class Session:
                 p = self.pending.pop(ev.get("request_id"), None)
                 shown = self.translator.feed(ev) if p is not None and p.get("shown") else []
             else:
+                n0 = self.translator.unknown
                 shown = self.translator.feed(ev)
+                if self.translator.unknown != n0:
+                    note_unknown("事件", t)
             for d in shown:
                 k = d["type"]
                 if k == "mode":
@@ -517,6 +540,11 @@ class Session:
             if t == "result":
                 self.pending.clear()
                 self.has_turns = True
+                if self.on_turn_end is not None and not self.incognito and self.translator.memory_dir:
+                    try:
+                        self.on_turn_end(self.id, self.translator.memory_dir)   # memory.py: queued, runs in its own thread
+                    except Exception:                                           # noqa: BLE001
+                        pass
                 if self.fork:                                   # has the engine written the fork's own transcript yet?
                     self.workq.put(("forked", gen))
                 elif self.vault is not None and not self.incognito:
@@ -737,6 +765,34 @@ class Session:
             elif kind == "setMode" and s.get("mode") == "acceptEdits" and tool in EDIT_TOOLS:
                 add({"kind": "edits", "persist": False, "label": "本会话允许所有编辑"})
         return out
+
+    def _started(self, ok):
+        """Tell the engine versions how this start went (a newly switched-to version is on trial, DESIGN 9r)."""
+        hook, v = self.engine_hook, self.engine_ran
+        if not hook or not v or self.engine_version:     # a conversation pinned to a version does not count for the trial
+            return
+        try:
+            text = hook(v, ok)
+        except Exception:                         # noqa: BLE001
+            text = None
+        if text:
+            self._emit({"type": "notice", "level": "warn", "text": text})
+
+    def _unknown_request(self, ev, gen):
+        """A request from the engine that cc-free does not know (a newer engine may add kinds that wait for an answer):
+        answered with an error at once, so the engine never waits for us (DESIGN 9r). Noted for the upgrade check."""
+        rq = ev.get("request") or {}
+        sub = str(rq.get("subtype") or "?")[:80]
+        rid = ev.get("request_id")
+        with self.lock:
+            eng = self.engine if gen == self.gen else None
+        if eng is not None and rid:
+            try:
+                eng.send({"type": "control_response", "response": {"subtype": "error", "request_id": rid,
+                                                                   "error": "cc-free does not support %s requests" % sub}})
+            except (EngineGone, AttributeError):
+                pass
+        note_unknown("控制请求", sub)
 
     def _respond(self, gen, rid, body, decision, auto=None, extra=None, perms=None):
         """Send one answer to the engine. False if the question is gone (answered, cancelled, engine restarted)."""

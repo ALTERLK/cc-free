@@ -19,6 +19,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
+from . import capabilities, compat
 from .config import CYCLE_MODES, MODES
 from .gateway_sup import GatewayClient, GatewayError
 from .history import CLEANUP_DEFAULT, UUID_RE, History, HistoryError, read_engine_settings, to_markdown, write_cleanup_days
@@ -37,10 +38,14 @@ SID = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 ROUTES = [
     ("GET", r"^/api/state$", "h_state"),
     ("GET", r"^/api/gateway$", "h_gateway"),
+    ("GET", r"^/api/privacy$", "h_privacy"),                                                  # 9r: the egress guard
     ("POST", r"^/api/gateway/ensure$", "h_gateway_ensure"),
     ("POST", r"^/api/gateway/restart$", "h_gateway_restart"),
     ("GET", r"^/api/models$", "h_models"),
     ("POST", r"^/api/models/(provider|provider_remove|key|profile|profile_remove|options|catalog|test)$", "h_models_set"),
+    ("GET", r"^/api/memory$", "h_memory"),                                                    # memory helper (memory.py)
+    ("GET", r"^/api/memory/note$", "h_memory_note"),
+    ("POST", r"^/api/memory/(settings|consolidate|undo|delete)$", "h_memory_set"),
     ("GET", r"^/api/connectors$", "h_connectors"),
     ("POST", r"^/api/connectors/(token|options|test)$", "h_connectors_set"),
     ("POST", r"^/api/sessions$", "h_create"),
@@ -68,8 +73,8 @@ ROUTES = [
     ("POST", r"^/api/settings$", "h_settings_set"),
     ("POST", r"^/api/shutdown$", "h_shutdown"),
     ("GET", r"^/api/engine$", "h_engine"),                                                    # one-click engine upgrades
-    ("GET", r"^/api/engine/(latest|report)$", "h_engine_info"),
-    ("POST", r"^/api/engine/(upgrade|check|switch|rollback|cancel)$", "h_engine_set"),
+    ("GET", r"^/api/engine/(latest|report|brief)$", "h_engine_info"),
+    ("POST", r"^/api/engine/(upgrade|check|recheck|switch|rollback|cancel|skip|unskip|prefs|look)$", "h_engine_set"),
 ]
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -109,6 +114,8 @@ class App:
         self.gwclient = GatewayClient(cfg)                         # G7: the gateway's management interface
         self.engines = Engines(cfg.root)                           # engine versions side by side (DESIGN 9p)
         self.engine_job = Job(self.engines)
+        if hasattr(manager, "engines"):
+            manager.engines = self.engines                         # 9r: the trial, and conversations on another version
 
     def hosts(self):
         return {"127.0.0.1:%d" % self.port, "localhost:%d" % self.port}
@@ -354,6 +361,14 @@ class Handler(BaseHTTPRequestHandler):
     def h_gateway(self):
         self._json(200, self.app.gateway.status() if self.app.gateway else {"up": None})
 
+    def h_privacy(self):
+        """The gateway's egress guard (DESIGN 9r): on, port, how many engine connections it refused and to whom."""
+        try:
+            st = self.app.gwclient.call("/_cc/status", timeout=5)
+        except GatewayError as e:
+            return self._json(200, {"egress": None, "gateway": e.code})
+        self._json(200, {"egress": (st or {}).get("egress"), "gateway": "ok"})
+
     def h_gateway_ensure(self):
         self._json(200, self.app.gateway.ensure() if self.app.gateway else {"up": None})
 
@@ -427,6 +442,31 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return []
 
+    # ---- memory helper (memory.py) --------------------------------------------------------------------------
+    def h_memory(self):
+        mem = self.app.manager.memory
+        self.app.manager.reload_profiles()
+        profiles = [{"id": p.id, "name": p.name} for p in self.app.manager.profiles.values()]
+        self._json(200, dict(mem.status(), folders=mem.folders(), profiles=profiles))
+
+    def h_memory_note(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        n = self.app.manager.memory.note(q.get("dir", [""])[0], q.get("file", [""])[0])
+        if n is None:
+            return self._error(404, "not_found", "没有这条记忆")
+        self._json(200, n)
+
+    def h_memory_set(self, what):
+        mem = self.app.manager.memory
+        b = self._body()
+        if what == "settings":
+            return self._json(200, {"settings": mem.set_settings(b)})
+        if what == "consolidate":
+            return self._json(200, mem.consolidate_now(b.get("dir")))
+        if what == "undo":
+            return self._json(200, mem.undo(b.get("backup")))
+        return self._json(200, mem.delete_note(b.get("dir"), str(b.get("file") or "")))
+
     def h_connectors(self):
         self._json(200, {"connectors": self.app.manager.connectors.view()})
 
@@ -458,7 +498,8 @@ class Handler(BaseHTTPRequestHandler):
                                     incognito=bool(b.get("incognito")), resume=resume, request_id=b.get("request_id"),
                                     effort=b.get("effort"),
                                     connectors=b.get("connectors") if isinstance(b.get("connectors"), list) else None,
-                                    window=b.get("window") if isinstance(b.get("window"), int) else None)
+                                    window=b.get("window") if isinstance(b.get("window"), int) else None,
+                                    engine=b.get("engine") if isinstance(b.get("engine"), str) else None)
         if meta:
             s.title = meta["title"]
         self._json(201, s.snapshot())
@@ -723,6 +764,8 @@ class Handler(BaseHTTPRequestHandler):
     def _engine_view(self):
         v = self.app.engines.view()
         v["job"] = self.app.engine_job.view()
+        v["paused"] = capabilities.paused(self.app.engines)
+        v["unknown"] = compat.seen()
         return v
 
     def h_engine(self):
@@ -737,6 +780,13 @@ class Handler(BaseHTTPRequestHandler):
         r = e.report(v)
         if not r:
             raise EngineError("no_report", "这个版本还没有检查报告", 404)
+        if what == "brief":                     # 9r: the fix brief, for whoever adapts cc-free to this version
+            path = os.path.join(e.checks, v, "fix-brief.md")
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return self._json(200, {"path": path, "text": f.read()})
+            except OSError:
+                raise EngineError("no_brief", "这个版本的检查通过了，没有修复说明", 404)
         self._json(200, r)
 
     def h_engine_set(self, what):
@@ -745,22 +795,28 @@ class Handler(BaseHTTPRequestHandler):
         v = b.get("version")
         if what == "cancel":
             job.cancel()
-        elif what in ("upgrade", "check"):
-            job.start(what, v)
+        elif what in ("upgrade", "check", "recheck"):
+            job.start(what, v, auto=what == "upgrade" and bool(b.get("auto")))
+        elif what in ("skip", "unskip"):
+            e.skip(v, on=what == "skip")
+        elif what == "prefs":
+            if "auto_check" in b:
+                e.set_auto_check(bool(b.get("auto_check")))
+        elif what == "look":                    # 检查更新 now (the daily look, ahead of time)
+            info = e.latest()
+            e._set_prefs(last_check=time.time(), latest=info.get("latest"))
         else:
             if job.busy():
                 raise EngineError("busy", "升级任务还在进行，等它结束（或先停止）再切换", 409)
             if what == "rollback":
                 e.rollback()
             else:
-                r = e.report(v) if isinstance(v, str) and e.is_installed(v) else None
-                if v != e.state()["previous"] and not b.get("force"):
-                    if not r or not r.get("finished"):
-                        raise EngineError("unchecked", "这个版本还没检查过：先检查，再切换", 409)
-                    if r.get("verdict") == "fail":
-                        raise EngineError("check_failed", "这个版本的检查没通过：" + (r.get("summary") or ""), 409)
-                e.activate(v)
+                self._switch(e, v, b)
         self._json(200, self._engine_view())
+
+    @staticmethod
+    def _switch(e, v, b):
+        return e.switch(v, degrade=bool(b.get("degrade")), force=bool(b.get("force")))
 
     def h_shutdown(self):
         """"退出 cc-free": answer first, then stop the server; __main__ then closes every engine (and our gateway)."""
