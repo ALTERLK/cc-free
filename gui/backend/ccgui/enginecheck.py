@@ -42,6 +42,7 @@ PROBES = (
     ("g10_probe8", "不写设置文件改压缩窗口", 600),
     ("g10_probe9", "运行中改窗口是否真移动压缩阈值", 600),
     ("sysprompt_probe", "引擎发给上游的系统提示", 600),
+    ("h0_probe", "延迟加载的工具、hook 回调、进程内工具、追加系统提示", 600),
 )
 E2E = ("e2e_offline", "端到端：真引擎 + 真启动器 + 真网关 + 假模型（19 项）", 3600)
 
@@ -191,6 +192,7 @@ FEATURES = {
     "g10_probe8": ("partial", "压缩窗口", "context"),
     "g10_probe9": ("partial", "压缩窗口", "context"),
     "sysprompt_probe": ("partial", "模型档案的系统提示", None),
+    "h0_probe": ("partial", "记忆和经验送达、完成前自检、进程内工具（DESIGN 9s）", None),
     "e2e_offline": ("core", "整体：窗口后端 + 引擎 + 网关", None),
     "network": ("core", "不连 Anthropic", None),
 }

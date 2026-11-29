@@ -14,6 +14,23 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 TOOL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 MIN_AUTOCOMPACT = 100000            # the engine refuses anything smaller (PROTOCOL.md section 12)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")   # the engine's effort levels (--effort, PROTOCOL.md section 19)
+THINK_OFF = "off"                   # DESIGN 9s: "不思考" - not an engine level; set_max_thinking_tokens 0 (PROTOCOL.md 25)
+# What a model family takes when its profile does not say (DESIGN 9s). The SAME table as gateway\gateway.py FAMILIES
+# (testkit\test_gateway_think.py compares them): effort levels and how the engine's other levels map onto them, whether
+# thinking can be switched off, reasoning sent back, the context window and the default compaction window.
+FAMILIES = (
+    (re.compile(r"deepseek[-_.]?(v4|flash|pro)", re.I),
+     {"effort": ["low", "high", "max"], "effort_map": {"medium": "high", "xhigh": "max"},
+      "thinking_off": {"thinking": {"type": "disabled"}}, "reasoning_passback": "tools",
+      "context_window": 1048576, "autocompact": 250000}),
+)
+
+
+def family_defaults(model):
+    for rx, d in FAMILIES:
+        if rx.search(str(model or "")):
+            return d
+    return {}
 
 
 @dataclass
@@ -30,6 +47,8 @@ class Profile:
     legacy: bool = False                 # synthetic profile: no profiles.json, engine started the old way
     vision: bool = False                 # G7: the model can look at images
     effort: tuple = ()                   # G7: effort levels the model takes (the gateway passes them on); () = none
+    effort_map: Optional[dict] = None    # DESIGN 9s: engine level -> the level actually sent (e.g. medium -> high)
+    thinking_off: bool = False           # DESIGN 9s: thinking can be switched off ("不思考")
     max_output: Optional[int] = None
     price: Optional[list] = None         # [input, output] USD per million tokens (shown only)
 
@@ -39,6 +58,7 @@ class Profile:
                 "tools": self.tools if isinstance(self.tools, str) else list(self.tools),
                 "model": self.model, "context_window": self.context_window, "legacy": self.legacy,
                 "upstream": self.upstream, "vision": self.vision, "effort": list(self.effort),
+                "effort_map": dict(self.effort_map or {}), "thinking_off": self.thinking_off,
                 "max_output": self.max_output, "price": self.price}
 
     def default_window(self):
@@ -111,8 +131,16 @@ def _parse(pid, p, root, problems) -> Optional[Profile]:
     if cw is not None and (isinstance(cw, bool) or not isinstance(cw, int) or cw < 1000):
         problems.append("profile %s: bad context_window" % pid)
         return None
-    eff = p.get("effort")
+    fam = family_defaults(p.get("model"))
+    eff = p.get("effort", fam.get("effort"))
     eff = tuple(e for e in EFFORTS if e in eff) if isinstance(eff, list) else ()
+    emap = p.get("effort_map", None if "effort" in p else fam.get("effort_map"))
+    emap = {k: v for k, v in emap.items() if k in EFFORTS and v in eff} if isinstance(emap, dict) else {}
+    toff = isinstance(p.get("thinking_off", fam.get("thinking_off")), dict)
+    if cw is None and "context_window" not in p:
+        cw = fam.get("context_window")
+    if ac is None and "autocompact" not in p:
+        ac = fam.get("autocompact")
     mo = p.get("max_output")
     mo = mo if isinstance(mo, int) and not isinstance(mo, bool) and mo > 0 else None
     pr = p.get("price")
@@ -121,7 +149,7 @@ def _parse(pid, p, root, problems) -> Optional[Profile]:
     return Profile(id=pid, name=str(p.get("name") or p.get("label") or pid)[:60], upstream=str(p.get("upstream", "default")).lower(),
                    model=str(p.get("model") or ""), uncensored=bool(p.get("uncensored", False)), tools=tools,
                    system_prompt_file=spf, autocompact=ac, context_window=cw, vision=bool(p.get("vision", False)),
-                   effort=eff, max_output=mo, price=pr)
+                   effort=eff, effort_map=emap, thinking_off=toff, max_output=mo, price=pr)
 
 
 def load_profiles(path, root) -> Tuple[Optional[str], Dict[str, Profile], List[str]]:

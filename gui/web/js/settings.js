@@ -186,6 +186,7 @@
 
     function providerEl(pv) {
       const chips = [h("span", { class: "chip", text: pv.host || "—" })];
+      if (pv.protocol === "anthropic") chips.push(h("span", { class: "chip", text: "Anthropic 原生接口", title: "请求按 Anthropic 格式原样转发：思考、缓存都是原生的" }));
       if (pv.source === "env") chips.push(h("span", { class: "chip ok", text: "key 在 endpoint.env 里" }));
       else chips.push(h("span", { class: "chip " + (pv.has_key ? "ok" : "warn"), text: pv.has_key ? "已填 key" : "还没填 key" }));
       const kids = [h("div", { class: "prov-h" }, h("span", { class: "prov-n", text: pv.name }), ...chips)];
@@ -238,11 +239,16 @@
       const url = h("input", { class: "full", placeholder: "OpenAI 兼容接口地址，例如 https://openrouter.ai/api/v1", "aria-label": "接口地址" });
       name.addEventListener("input", () => { if (!id.dataset.touched) id.value = name.value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32); });
       id.addEventListener("input", () => { id.dataset.touched = "1"; });
+      let proto = "openai";
+      const protoSel = select([["openai", "OpenAI 兼容接口（大多数服务商）"], ["anthropic", "Anthropic 原生接口（/messages，原样转发）"]], proto,
+        (v) => { proto = v; url.placeholder = v === "anthropic" ? "Anthropic 兼容接口地址，例如 https://api.deepseek.com/anthropic" : "OpenAI 兼容接口地址，例如 https://openrouter.ai/api/v1"; },
+        "接口格式");
+      protoSel.classList.add("full");
       const go = btn("添加", async () => {
-        const r = await modelsPost("provider", { id: id.value.trim(), name: name.value.trim(), base_url: url.value.trim() }, "已添加服务商，接着填 key、拉取模型");
+        const r = await modelsPost("provider", { id: id.value.trim(), name: name.value.trim(), base_url: url.value.trim(), protocol: proto }, "已添加服务商，接着填 key、拉取模型");
         if (r) { addOpen = ""; render(true); }
       });
-      return h("div", { class: "add-form" }, name, id, url, h("div", { class: "set-actions full" }, go, btn("取消", () => { addOpen = ""; render(true); }, "ghost")));
+      return h("div", { class: "add-form" }, name, id, protoSel, url, h("div", { class: "set-actions full" }, go, btn("取消", () => { addOpen = ""; render(true); }, "ghost")));
     }
 
     function addModelForm() {
@@ -288,8 +294,10 @@
           loadModels();
         })));
       const hasAnon = (md.providers || []).some((x) => x.preset === "anonrouter" || x.id === "anonrouter");
+      const hasDs = (md.providers || []).some((x) => x.preset === "deepseek" || x.id === "deepseek");
       const adders = h("div", { class: "set-actions" },
         hasAnon ? null : btn("添加 AnonRouter（含 GLM-5.3 Flash Uncensored 和看图用的 Qwen3-VL）", () => modelsPost("provider", { preset: "anonrouter", with_glm: true }, "已添加 AnonRouter、GLM 和 Qwen3-VL：接着在下面填 key")),
+        hasDs ? null : btn("添加 DeepSeek 官方（原生接口，含 V4.1 Flash）", () => modelsPost("provider", { preset: "deepseek", with_model: true }, "已添加 DeepSeek 官方和 V4.1 Flash：接着在下面填 key"), "ghost"),
         btn("添加其他服务商…", () => { addOpen = addOpen === "provider" ? "" : "provider"; render(true); }, "ghost"),
         btn("手动添加模型…", () => { addOpen = addOpen === "model" ? "" : "model"; render(true); }, "ghost"));
       return [

@@ -30,11 +30,20 @@ PRESETS = {
     "anonrouter": {"name": "AnonRouter", "base_url": "https://api.anonrouter.ai/v1",
                    "note": "key 要在 AnonRouter 后台打开「兼容模式」才能用在这里（OpenAI 兼容接口）。模型目录是公开的，不用 key 也能拉取。",
                    "site": "https://anonrouter.ai"},
+    # DESIGN 9s 1d: DeepSeek's own Anthropic-format endpoint - thinking, deferred tools and caching are native there
+    # (PROTOCOL.md 25: 4SAPI also takes /messages but drops the thinking, so it stays on the OpenAI format)
+    "deepseek": {"name": "DeepSeek 官方", "base_url": "https://api.deepseek.com/anthropic", "protocol": "anthropic",
+                 "note": "DeepSeek 官方的 Anthropic 兼容接口：思考、提示缓存都是原生的，不经格式转换。key 在 platform.deepseek.com 申请。",
+                 "site": "https://platform.deepseek.com"},
 }
+PROTOCOLS = ("openai", "anthropic")
 GLM_PROFILE = {"name": "GLM-5.3 Flash Uncensored", "upstream": "anonrouter", "model": "z-ai/glm-5.3-flash-uncensored",
                # no vision: AnonRouter's catalog lists it, but its API answers 400 model_not_vision (checked 2026-11-25)
                "tools": "on", "uncensored": True, "vision": False, "effort": list(EFFORTS), "context_window": 1048576,
                "max_output": 131072, "price": [0.19, 0.64]}
+# the model added with the DeepSeek preset (effort levels, thinking off and the windows come from profiles.FAMILIES)
+DEEPSEEK_PROFILE = {"name": "DeepSeek V4.1 Flash（官方）", "upstream": "deepseek", "model": "deepseek-flash", "tools": "on",
+                    "uncensored": False, "vision": False}
 # the vision model added with the AnonRouter preset (Qwen3-VL is trained for screens / GUI grounding; Venice private routing)
 QWEN_VL_PROFILE = {"name": "Qwen3-VL 235B（看图）", "upstream": "anonrouter", "model": "qwen/qwen3-vl-235b", "tools": "on",
                    "uncensored": False, "vision": True, "context_window": 128000, "max_output": 16384, "price": [0.242, 2.2]}
@@ -180,13 +189,14 @@ class ModelConfig:
         for pid in env_ids:
             provs.append({"id": pid, "name": names.get(pid) or (gwp.get(pid) or {}).get("name") or pid, "source": "env",
                           "host": (gwp.get(pid) or {}).get("host"), "has_key": bool((gwp.get(pid) or {}).get("key")) if gw else None,
-                          "base_url": None, "preset": None, "editable": False})
+                          "base_url": None, "preset": None, "editable": False, "protocol": "openai"})
         for pid, p in (doc.get("providers") or {}).items():
             if pid in env_ids or not isinstance(p, dict) or not p.get("base_url"):
                 continue
             pre = PRESETS.get(p.get("preset") or "")
             provs.append({"id": pid, "name": names[pid], "source": "file", "host": host_of(p.get("base_url")),
                           "base_url": p.get("base_url"), "has_key": self.has_key(pid), "preset": p.get("preset"),
+                          "protocol": p.get("protocol") if p.get("protocol") in PROTOCOLS else "openai",
                           "note": pre["note"] if pre else None, "problem": url_problem(p.get("base_url")), "editable": True,
                           "used_by": sorted(k for k, v in (doc.get("profiles") or {}).items()
                                             if isinstance(v, dict) and str(v.get("upstream", ENV_PROVIDER)).lower() == pid)})
@@ -196,8 +206,11 @@ class ModelConfig:
                 "keys_dir": self.keys_dir}
 
     # ---- changes
-    def set_provider(self, pid, name=None, base_url=None, preset=None):
-        """Add or change a provider. -> {"key_removed": bool}. A new host drops the old key."""
+    def set_provider(self, pid, name=None, base_url=None, preset=None, protocol=None):
+        """Add or change a provider. -> {"key_removed": bool}. A new host drops the old key. protocol: "openai" (default) or
+        "anthropic" (DESIGN 9s: the gateway forwards Anthropic's format as it is)."""
+        if protocol is not None and protocol not in PROTOCOLS:
+            raise ModelError("bad_protocol", "接口格式只能是 OpenAI 兼容或 Anthropic 原生")
         if preset:
             pre = PRESETS.get(preset)
             if not pre:
@@ -205,6 +218,7 @@ class ModelConfig:
             pid = pid or preset
             name = name or pre["name"]
             base_url = base_url or pre["base_url"]
+            protocol = protocol or pre.get("protocol")
         if not ID_RE.match(pid or ""):
             raise ModelError("bad_id", "服务商 ID 只能用小写字母、数字、- 和 _，以字母或数字开头，最多 32 个字符")
         with self.lock:
@@ -226,6 +240,10 @@ class ModelConfig:
             entry = dict(old, name=str(name or old.get("name") or pid).strip()[:60] or pid, base_url=base_url)
             if preset:
                 entry["preset"] = preset
+            if protocol == "anthropic":
+                entry["protocol"] = "anthropic"
+            elif protocol == "openai":
+                entry.pop("protocol", None)
             provs[pid] = entry
             self.save(doc)
             return {"key_removed": removed}

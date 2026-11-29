@@ -50,7 +50,27 @@ STOP_MAP = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 KEY_RE = re.compile(r"^[\x21-\x7e]{8,512}$")
-THINK_SIG = "cc-free-gateway"            # signature of the thinking blocks we make; they are dropped when sent back
+THINK_SIG = "cc-free-gateway"            # signature of the thinking blocks we make (from reasoning_content) ...
+THINK_SIG_R = THINK_SIG + ":reasoning"   # ... or from "reasoning" (OpenRouter style): sent back in the same field (DESIGN 9s)
+# What a model family takes when its profile does not say (DESIGN 9s, measured in PROTOCOL.md 25). The backend keeps the
+# same table (gui\backend\ccgui\profiles.py FAMILIES; a test compares them).
+#   effort / effort_map: the levels it takes and how the engine's other levels map onto them
+#   thinking_off: merged into the body when the engine asks for no thinking (the effort menu's "不思考")
+#   reasoning_passback: send its reasoning back - "tools" (on assistant messages with tool calls), "all", or False
+#   context_window / autocompact: for the backend (the engine's compaction window); the gateway does not use them
+FAMILIES = (
+    (re.compile(r"deepseek[-_.]?(v4|flash|pro)", re.I),
+     {"effort": ["low", "high", "max"], "effort_map": {"medium": "high", "xhigh": "max"},
+      "thinking_off": {"thinking": {"type": "disabled"}}, "reasoning_passback": "tools",
+      "context_window": 1048576, "autocompact": 250000}),
+)
+
+
+def family_defaults(model):
+    for rx, d in FAMILIES:
+        if rx.search(str(model or "")):
+            return d
+    return {}
 
 
 def load_env(path):
@@ -189,7 +209,8 @@ def upstream(name):
     p = PROVIDERS.get(name)
     if not p:
         return None
-    return {"base": p["base"], "key": provider_key(name), "model": None, "name": name, "label": p.get("name"), "source": "file"}
+    return {"base": p["base"], "key": provider_key(name), "model": None, "name": name, "label": p.get("name"), "source": "file",
+            "protocol": p.get("protocol") or "openai"}
 
 
 def _int(v, lo, hi):
@@ -218,7 +239,8 @@ def load_profiles():
                 if why:
                     probs.append("provider '%s' disabled: %s" % (pid, why))
                 else:
-                    provs[pid] = {"base": str(p["base_url"]).rstrip("/"), "name": str(p.get("name") or pid)[:60]}
+                    provs[pid] = {"base": str(p["base_url"]).rstrip("/"), "name": str(p.get("name") or pid)[:60],
+                                  "protocol": "anthropic" if p.get("protocol") == "anthropic" else "openai"}
         default = doc.get("default")
         for pid, p in (doc.get("profiles") or {}).items():
             if not isinstance(p, dict):
@@ -231,8 +253,17 @@ def load_profiles():
             elif not (p.get("model") or up.get("model")):
                 probs.append("profile '%s' skipped: no model" % pid)
             else:
+                fam = dict(family_defaults(p.get("model") or up.get("model")))
+                if "effort" in p:                    # levels of its own: the family's mapping is not for them
+                    fam.pop("effort_map", None)
+                p = dict(fam, **p)
                 eff = p.get("effort") if isinstance(p.get("effort"), list) else []
+                emap = p.get("effort_map") if isinstance(p.get("effort_map"), dict) else {}
+                pb = p.get("reasoning_passback", "tools")
                 prof[pid] = dict(p, id=pid, upstream=upn, effort=[e for e in EFFORTS if e in eff],
+                                 effort_map={k: v for k, v in emap.items() if k in EFFORTS and v in EFFORTS},
+                                 reasoning_passback=pb if pb in ("tools", "all") else False,
+                                 thinking_off=p.get("thinking_off") if isinstance(p.get("thinking_off"), dict) else None,
                                  effort_param=str(p.get("effort_param") or "reasoning_effort"),
                                  max_output=_int(p.get("max_output"), 256, 10_000_000), vision=bool(p.get("vision")),
                                  thinking=p.get("thinking", True) is not False)
@@ -465,7 +496,7 @@ class ImagePlan:
         return "[image omitted: the vision model already looked at it]" if not new else "[image omitted: this model can not see images]"
 
 
-def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_cap=MAX_TOKENS_CAP):
+def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_cap=MAX_TOKENS_CAP, passback=False):
     msgs = []
     plan = ImagePlan(a, can_see, vision_missing)
     sysv = a.get("system")
@@ -480,19 +511,26 @@ def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_
             msgs.append({"role": role, "content": c})
             continue
         if role == "assistant":
-            texts, calls = [], []
+            texts, calls, thoughts = [], [], {}
             for b in c or []:
                 t = b.get("type")
-                if t == "text":
+                if t == "thinking" and str(b.get("signature") or "").startswith(THINK_SIG):
+                    field = "reasoning" if b.get("signature") == THINK_SIG_R else "reasoning_content"
+                    thoughts.setdefault(field, []).append(b.get("thinking") or "")
+                elif t == "text":
                     texts.append(b.get("text", ""))
                 elif t == "tool_use":
                     calls.append({"id": b.get("id") or new_id("call_"), "type": "function",
                                   "function": {"name": b.get("name"),
                                                "arguments": json.dumps(b.get("input") or {}, ensure_ascii=False)}})
-                # thinking / redacted_thinking: never sent back (the provider made it, or we did)
+                # other thinking / redacted_thinking: never sent back (not ours: the provider can not read it)
             am = {"role": "assistant", "content": "".join(texts) or ("" if not calls else None)}
             if calls:
                 am["tool_calls"] = calls
+            if passback and (calls or passback == "all"):      # DeepSeek & co. want their reasoning back (PROTOCOL.md 25)
+                for field, parts in thoughts.items():
+                    if "".join(parts).strip():
+                        am[field] = "\n\n".join(parts)
             msgs.append(am)
         else:
             parts, tool_msgs, moved = [], [], []
@@ -513,6 +551,9 @@ def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_
                                     texts.append(d if d is not True else "[image omitted]")
                             elif isinstance(x, dict) and x.get("type") == "text":
                                 texts.append(x.get("text", ""))
+                            elif isinstance(x, dict) and x.get("type") == "tool_reference":     # ToolSearch's answer (PROTOCOL.md 25)
+                                texts.append("Loaded tool: %s (its full definition is now in your tool list; call it directly)"
+                                             % x.get("tool_name"))
                             else:
                                 texts.append(json.dumps(x, ensure_ascii=False) if isinstance(x, dict) else str(x))
                         rtext = "\n".join(texts)
@@ -540,6 +581,8 @@ def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_
             "max_tokens": min(int(a.get("max_tokens") or max_cap), max_cap)}
     tools = []
     for t in a.get("tools") or []:
+        if t.get("name") == "DeferredToolPlaceholder":     # the engine's own marker ("never call this tool", PROTOCOL.md 25)
+            continue
         if t.get("name") and t.get("type") in (None, "custom"):
             tools.append({"type": "function", "function": {
                 "name": t["name"], "description": t.get("description") or "",
@@ -560,6 +603,37 @@ def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_
     if a.get("stop_sequences"):
         body["stop"] = a["stop_sequences"][:4]
     return body, plan
+
+
+def real_model_name(body, asked, umodel):
+    """The engine tells the model "You are powered by the model <profile id>." (it only knows the profile, e.g. "normal"):
+    name the real model instead (DESIGN 9s). Only the engine's own environment text is touched, once."""
+    if not asked or asked == umodel:
+        return
+    old, new = "You are powered by the model %s." % asked, "You are powered by the model %s." % umodel
+    for m in body.get("messages") or []:
+        if m.get("role") not in ("system", "user"):
+            continue
+        c = m.get("content")
+        if isinstance(c, str) and old in c:
+            m["content"] = c.replace(old, new, 1)
+            return
+        if isinstance(c, list):
+            for part in c:
+                if isinstance(part, dict) and part.get("type") == "text" and old in (part.get("text") or ""):
+                    part["text"] = part["text"].replace(old, new, 1)
+                    return
+
+
+def strip_passback(body):
+    """Drop the reasoning sent back in an OpenAI body. -> True when there was some."""
+    hit = False
+    for m in body.get("messages") or []:
+        for k in ("reasoning_content", "reasoning"):
+            if m.get("role") == "assistant" and k in m:
+                m.pop(k)
+                hit = True
+    return hit
 
 
 def pick_effort(want, levels):
@@ -594,20 +668,25 @@ def parse_args(raw):
 
 def reasoning_of(d):
     """Reasoning text in a message or a stream delta: 'reasoning_content' (DeepSeek style) or 'reasoning' (OpenRouter style)."""
-    for k in ("reasoning_content", "reasoning"):
+    return reasoning_field(d)[0]
+
+
+def reasoning_field(d):
+    """-> (text, the signature that remembers the field it came in), or ("", None)."""
+    for k, sig in (("reasoning_content", THINK_SIG), ("reasoning", THINK_SIG_R)):
         v = d.get(k)
         if isinstance(v, str) and v:
-            return v
-    return ""
+            return v, sig
+    return "", None
 
 
 def convert_response(j, req_model, stats, thinking=True):
     ch = (j.get("choices") or [{}])[0]
     m = ch.get("message") or {}
     content = []
-    r = reasoning_of(m) if thinking else ""
+    r, sig = reasoning_field(m) if thinking else ("", None)
     if r.strip():
-        content.append({"type": "thinking", "thinking": r, "signature": THINK_SIG})
+        content.append({"type": "thinking", "thinking": r, "signature": sig})
     if m.get("content"):
         content.append({"type": "text", "text": m["content"]})
     for tc in m.get("tool_calls") or []:
@@ -623,6 +702,81 @@ def convert_response(j, req_model, stats, thinking=True):
     return {"id": new_id("msg_"), "type": "message", "role": "assistant", "model": req_model, "content": content,
             "stop_reason": STOP_MAP.get(ch.get("finish_reason"), "end_turn"), "stop_sequence": None,
             "usage": {"input_tokens": stats["in"], "output_tokens": stats["out"]}}
+
+
+NATIVE_KEYS = ("model", "messages", "system", "max_tokens", "stop_sequences", "stream", "temperature", "top_p", "top_k",
+               "tools", "tool_choice", "thinking", "metadata", "output_config")
+
+
+def native_body(a, prof, umodel):
+    """The engine's request for a provider that speaks Anthropic's format (DESIGN 9s 1d): passed on nearly as it is.
+    Changes: the model name; only the fields such providers take (NATIVE_KEYS: the engine's context_management etc. are
+    left out); the system prompt tidied like on the other path (one string); the engine's role "system" messages become
+    <system-reminder> text in a user message; our own thinking blocks (made from another provider's reasoning, signature
+    cc-free-gateway) are dropped - this provider can not check them; the effort level mapped like on the other path;
+    thinking switched off when the engine asks for none and the family can."""
+    body = {k: a[k] for k in NATIVE_KEYS if k in a}
+    body["model"] = umodel
+    sysv = a.get("system")
+    if sysv:
+        st = sysv if isinstance(sysv, str) else "\n\n".join(
+            b.get("text", "") for b in sysv if isinstance(b, dict) and b.get("type") == "text")
+        body["system"] = tidy_system(st, prof)
+    msgs = []
+    for m in a.get("messages") or []:
+        role, c = m.get("role"), m.get("content")
+        if role == "system":
+            role, c = "user", [{"type": "text", "text": "<system-reminder>\n%s\n</system-reminder>" % text_of(c)}]
+        if isinstance(c, list):
+            c = [b for b in c if not (isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking")
+                                      and str(b.get("signature") or "").startswith(THINK_SIG))]
+            if not c:
+                continue
+        if msgs and msgs[-1]["role"] == role == "user":            # two user messages in a row: one message
+            prev = msgs[-1]["content"]
+            prev = prev if isinstance(prev, list) else [{"type": "text", "text": prev}]
+            msgs[-1]["content"] = prev + (c if isinstance(c, list) else [{"type": "text", "text": c}])
+        else:
+            msgs.append({"role": role, "content": c})
+    body["messages"] = msgs
+    oc = dict(a.get("output_config") or {}) if isinstance(a.get("output_config"), dict) else {}
+    if oc.get("effort"):
+        want = (prof.get("effort_map") or {}).get(oc["effort"], oc["effort"])
+        eff = pick_effort(want, prof.get("effort") or []) if prof.get("effort") else want
+        if eff:
+            oc["effort"] = eff
+        else:
+            oc.pop("effort")
+    if oc:
+        body["output_config"] = oc
+    else:
+        body.pop("output_config", None)
+    tf = a.get("thinking")
+    if prof.get("thinking_off") and (not isinstance(tf, dict) or tf.get("type") == "disabled"):
+        body["thinking"] = {"type": "disabled"}
+        (body.get("output_config") or {}).pop("effort", None)
+    cap = prof.get("max_output")
+    if cap and isinstance(body.get("max_tokens"), int):
+        body["max_tokens"] = min(body["max_tokens"], cap)
+    real_model_name(body, str(a.get("model") or ""), umodel)
+    return body
+
+
+def sse_events(resp):
+    """-> (event name or None, data) for each server-sent event."""
+    ev, data = None, []
+    for raw in resp:
+        line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        if line == "":
+            if data:
+                yield ev, "\n".join(data)
+            ev, data = None, []
+        elif line.startswith("event:"):
+            ev = line[6:].strip()
+        elif line.startswith("data:"):
+            data.append(line[5:].lstrip())
+    if data:
+        yield ev, "\n".join(data)
 
 
 def sse_lines(resp):
@@ -661,8 +815,10 @@ def status_doc():
         provs.append({"id": n, "name": n, "host": urlparse(u["base"]).hostname, "key": True, "source": "env"})
     for n, p in PROVIDERS.items():
         provs.append({"id": n, "name": p["name"], "host": urlparse(p["base"]).hostname, "key": bool(provider_key(n)),
-                      "source": "file"})
+                      "source": "file", "protocol": p.get("protocol") or "openai"})
     profs = [{"id": pid, "upstream": p["upstream"], "vision": p["vision"], "effort": p["effort"],
+              "effort_map": p.get("effort_map") or {}, "thinking_off": bool(p.get("thinking_off")),
+              "reasoning_passback": p.get("reasoning_passback"),
               "ready": bool((upstream(p["upstream"]) or {}).get("key"))} for pid, p in PROFILES.items()]
     return {"version": 2, "providers": provs, "profiles": profs, "vision": VISION, "default": DEFAULT_PROFILE,
             "problems": list(PROBLEMS), "keys_dir": KEYS_DIR, "egress": EGRESS.status() if EGRESS else None}
@@ -773,6 +929,75 @@ def admin_complete(a):
     return {"ok": True, "text": text if isinstance(text, str) else "", "usage": {"in": tin, "out": tout}}
 
 
+def admin_probe(a):
+    """/_cc/probe (only with --probe; DESIGN 9s phase 0b): one raw request to a provider, to learn what it does with
+    reasoning, thinking switches and tool rounds. {profile, kind: "chat"|"messages", body, auth?: "bearer"|"x-api-key"}
+    -> {status, error, facts}. The body goes out as given (the model name is filled in); what comes back is a summary
+    (no key, no full texts): which fields the answer has, lengths, usage, the error text."""
+    t0 = time.time()
+    maybe_reload_profiles()
+    pid = str(a.get("profile") or DEFAULT_PROFILE or "")
+    prof = PROFILES.get(pid)
+    up = upstream(prof["upstream"]) if prof else None
+    if not prof or not up or not up.get("key"):
+        return {"status": None, "error": "unknown profile or no key"}
+    body = dict(a.get("body") or {})
+    body.setdefault("model", target_model(prof, up))
+    body["stream"] = False
+    kind = "messages" if a.get("kind") == "messages" else "chat"
+    hdr = {"content-type": "application/json", "user-agent": "cc-free-gateway/0.2"}
+    if kind == "messages":
+        hdr["anthropic-version"] = "2023-06-01"
+        if a.get("auth") == "x-api-key":
+            hdr["x-api-key"] = up["key"]
+        else:
+            hdr["authorization"] = "Bearer " + up["key"]
+    else:
+        hdr["authorization"] = "Bearer " + up["key"]
+    url = up["base"].rstrip("/") + ("/messages" if kind == "messages" else "/chat/completions")
+    status, j, err = None, None, None
+    try:
+        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=hdr, method="POST")
+        with urllib.request.urlopen(req, timeout=180) as r:
+            status = r.status
+            raw = r.read(16 * 1024 * 1024).decode("utf-8", "replace")
+            try:
+                j = json.loads(raw)
+            except ValueError:
+                err = "answer is not JSON: " + scrub(raw[:200], up["key"])
+    except urllib.error.HTTPError as e:
+        status, err = e.code, scrub(e.read(600).decode("utf-8", "replace"), up["key"]).replace("\n", " ")[:500]
+    except Exception as e:
+        err = scrub("%s: %s" % (type(e).__name__, e), up["key"])[:300]
+    facts = {}
+    if isinstance(j, dict):
+        facts["keys"] = sorted(j)
+        facts["usage"] = j.get("usage")
+        if kind == "chat":
+            try:
+                m = j["choices"][0]["message"]
+                facts["message_keys"] = sorted(m)
+                facts["finish"] = j["choices"][0].get("finish_reason")
+                for k in ("reasoning_content", "reasoning", "reasoning_details"):
+                    if m.get(k):
+                        facts[k + "_chars"] = len(json.dumps(m[k], ensure_ascii=False)) if not isinstance(m[k], str) else len(m[k])
+                facts["content_chars"] = len(m.get("content") or "")
+                facts["content_head"] = (m.get("content") or "")[:80]
+                facts["tool_calls"] = [{"id": c.get("id"), "name": (c.get("function") or {}).get("name"),
+                                        "arguments": (c.get("function") or {}).get("arguments")} for c in m.get("tool_calls") or []]
+                if m.get("reasoning_content") and a.get("keep_reasoning"):
+                    facts["reasoning_content"] = m["reasoning_content"]        # for the next probe step (sent back)
+            except (KeyError, IndexError, TypeError, AttributeError):
+                facts["shape"] = "no choices[0].message"
+        else:
+            facts["blocks"] = [{"type": b.get("type"), "chars": len(b.get("text") or b.get("thinking") or ""),
+                                "signature": bool(b.get("signature"))} for b in j.get("content") or [] if isinstance(b, dict)]
+            facts["stop_reason"] = j.get("stop_reason")
+            facts["model"] = j.get("model")
+    log("POST /_cc/probe %s profile=%s kind=%s %.1fs" % (status, pid, kind, time.time() - t0))
+    return {"status": status, "error": err, "facts": facts}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"      # close after each response: simplest correct framing for SSE
 
@@ -859,6 +1084,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": st == 200, "status": st, "error": err, "has_key": True, "public_catalog": public})
         if path == "/_cc/complete":
             return self._json(200, admin_complete(a))
+        if path == "/_cc/probe" and ARGS and ARGS.probe:
+            return self._json(200, admin_probe(a))
         return self._err(404, "not_found_error", "no route")
 
     def do_POST(self):
@@ -903,33 +1130,54 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(401, "authentication_error", "还没有填「%s」的 API key：在 cc-free 的 设置 → 模型 里填好再试" % (
                 up.get("label") or up["name"]))
         umodel = target_model(prof, up)
+        if up.get("protocol") == "anthropic":
+            return self.native(a, pid, prof, up, umodel, stream, via or req_model, t0)
         cap = prof.get("max_output") or MAX_TOKENS_CAP
         try:
-            body, plan = convert_request(a, umodel, can_see=bool(prof.get("vision")), vision_missing=vision_missing, max_cap=cap)
+            body, plan = convert_request(a, umodel, can_see=bool(prof.get("vision")), vision_missing=vision_missing, max_cap=cap,
+                                         passback=prof.get("reasoning_passback"))
         except Exception as e:                      # malformed client request
             log("POST /v1/messages 400 translate-error %s" % type(e).__name__)
             return self._err(400, "invalid_request_error", "cannot translate request: %s" % type(e).__name__)
         if body["messages"] and body["messages"][0].get("role") == "system" and isinstance(body["messages"][0].get("content"), str):
             body["messages"][0]["content"] = tidy_system(body["messages"][0]["content"], prof)
-        want =(a.get("output_config") or {}).get("effort") if isinstance(a.get("output_config"), dict) else None
+        real_model_name(body, str(a.get("model") or ""), umodel)
+        want = (a.get("output_config") or {}).get("effort") if isinstance(a.get("output_config"), dict) else None
+        want = (prof.get("effort_map") or {}).get(want, want)
         effort = pick_effort(want, prof.get("effort") or [])
-        if effort:
+        tf = a.get("thinking")
+        thinking_off = bool(prof.get("thinking_off")) and (not isinstance(tf, dict) or tf.get("type") == "disabled")
+        if thinking_off:                            # the engine asks for no thinking (set_max_thinking_tokens 0, PROTOCOL.md 25)
+            body.update(prof["thinking_off"])
+            effort = None
+        elif effort:
             body[prof.get("effort_param") or "reasoning_effort"] = effort
         if stream:
             body["stream"] = True
             body["stream_options"] = {"include_usage": True}
         if ARGS and ARGS.dump:
-            with open(os.path.join(HERE, "dump.jsonl"), "a", encoding="utf-8") as f:
+            with open(ARGS.dump if isinstance(ARGS.dump, str) else os.path.join(HERE, "dump.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps({"t": time.time(), "anthropic": a, "openai": body}, ensure_ascii=False) + "\n")
         out_model = via or req_model               # the engine records which model answered (PROTOCOL.md 19)
         req = urllib.request.Request(
             up["base"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode("utf-8"),
             headers={"content-type": "application/json", "authorization": "Bearer " + up["key"],
                      "user-agent": "cc-free-gateway/0.2"}, method="POST")
-        extra = "%s%s%s images=%d/%d" % (" via=" + via if via else "", " effort=" + effort if effort else "",
+        extra = "%s%s%s%s images=%d/%d" % (" via=" + via if via else "", " effort=" + effort if effort else "",
+                                           " thinking=off" if thinking_off else "",
                                          " prompt=uncensored" if prof.get("uncensored") else "", plan.sent, plan.total)
         try:
-            resp = urllib.request.urlopen(req, timeout=300)
+            try:
+                resp = urllib.request.urlopen(req, timeout=300)
+            except urllib.error.HTTPError as e:
+                # a provider that does not take its reasoning back: once more without it (logged, so it can be turned off)
+                if e.code != 400 or not strip_passback(body):
+                    raise
+                log("POST /v1/messages upstream-HTTP-400 profile=%s with reasoning sent back: retrying without it "
+                    "(set \"reasoning_passback\": false for this profile)" % pid)
+                hdr = {k: v for k, v in req.header_items() if k.lower() != "content-length"}
+                req = urllib.request.Request(req.full_url, data=json.dumps(body).encode("utf-8"), headers=hdr, method="POST")
+                resp = urllib.request.urlopen(req, timeout=300)
         except urllib.error.HTTPError as e:
             txt = scrub(e.read().decode("utf-8", "replace")[:500], up["key"])
             log("POST /v1/messages upstream-HTTP-%d profile=%s%s stream=%s %.1fs msgs=%d tools=%d :: %s" % (
@@ -956,6 +1204,67 @@ class Handler(BaseHTTPRequestHandler):
             stats["status"], pid, extra, stream, time.time() - t0, len(body["messages"]), len(body.get("tools", [])),
             stats["tools"], stats["badjson"], stats["in"], stats["out"]))
 
+    # ---- DESIGN 9s 1d: a provider that speaks Anthropic's own format (DeepSeek's https://api.deepseek.com/anthropic)
+    def native(self, a, pid, prof, up, umodel, stream, out_model, t0):
+        body = native_body(a, prof, umodel)
+        hdr = {"content-type": "application/json", "x-api-key": up["key"], "anthropic-version": "2023-06-01",
+               "user-agent": "cc-free-gateway/0.2"}
+        if ARGS and ARGS.dump:
+            with open(ARGS.dump if isinstance(ARGS.dump, str) else os.path.join(HERE, "dump.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": time.time(), "anthropic": a, "native": body}, ensure_ascii=False) + "\n")
+        req = urllib.request.Request(up["base"].rstrip("/") + "/messages", data=json.dumps(body).encode("utf-8"),
+                                     headers=hdr, method="POST")
+        stats = {"in": 0, "out": 0, "status": 0}
+        extra = " protocol=anthropic%s" % (" effort=" + body["output_config"]["effort"] if (body.get("output_config") or {}).get("effort") else "")
+        try:
+            resp = urllib.request.urlopen(req, timeout=300)
+        except urllib.error.HTTPError as e:
+            txt = scrub(e.read().decode("utf-8", "replace")[:500], up["key"])
+            log("POST /v1/messages upstream-HTTP-%d profile=%s%s stream=%s %.1fs :: %s" % (
+                e.code, pid, extra, stream, time.time() - t0, txt[:200].replace("\n", " ")))
+            kind = {400: "invalid_request_error", 401: "authentication_error", 404: "not_found_error",
+                    429: "rate_limit_error"}.get(e.code, "api_error")
+            return self._err(e.code if e.code in (400, 401, 404, 429, 529) else 502, kind, "upstream %d: %s" % (e.code, txt))
+        except Exception as e:
+            log("POST /v1/messages upstream-error profile=%s %s %s" % (pid, type(e).__name__, scrub(str(e), up["key"])[:150]))
+            return self._err(502, "api_error", "upstream unreachable: %s" % type(e).__name__)
+        try:
+            if not stream:
+                j = json.loads(resp.read().decode("utf-8", "replace"))
+                if isinstance(j, dict):
+                    j["model"] = out_model                # the engine records which model answered (PROTOCOL.md 19)
+                    u = j.get("usage") or {}
+                    stats["in"], stats["out"] = u.get("input_tokens", 0), u.get("output_tokens", 0)
+                self._json(200, j)
+            else:
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("cache-control", "no-cache")
+                self.end_headers()
+                for ev, data in sse_events(resp):
+                    try:
+                        d = json.loads(data)
+                    except ValueError:
+                        d = None
+                    if isinstance(d, dict):
+                        if d.get("type") == "message_start" and isinstance(d.get("message"), dict):
+                            d["message"]["model"] = out_model
+                            stats["in"] = (d["message"].get("usage") or {}).get("input_tokens", 0)
+                            data = json.dumps(d, ensure_ascii=False)
+                        elif d.get("type") == "message_delta":
+                            stats["out"] = (d.get("usage") or {}).get("output_tokens", stats["out"])
+                    self.wfile.write((("event: %s\n" % ev) if ev else "").encode("utf-8") + ("data: %s\n\n" % data).encode("utf-8"))
+                    self.wfile.flush()
+            stats["status"] = 200
+        except (BrokenPipeError, ConnectionResetError):
+            stats["status"] = 499
+        except Exception as e:
+            stats["status"] = 500
+            log("handler-exception %s %s" % (type(e).__name__, str(e)[:150]))
+        log("POST /v1/messages %d profile=%s%s stream=%s %.1fs msgs=%d tools_in=%d tokens_in=%s out=%s" % (
+            stats["status"], pid, extra, stream, time.time() - t0, len(body.get("messages") or []), len(body.get("tools") or []),
+            stats["in"], stats["out"]))
+
     def stream_out(self, resp, req_model, stats, thinking=True):
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
@@ -969,12 +1278,12 @@ class Handler(BaseHTTPRequestHandler):
         emit("message_start", {"type": "message_start", "message": {
             "id": new_id("msg_"), "type": "message", "role": "assistant", "model": req_model, "content": [],
             "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}}})
-        st = {"next": 0, "open": None, "idx": None, "blocks": 0}      # one block (thinking or text) open at a time
+        st = {"next": 0, "open": None, "idx": None, "blocks": 0, "sig": THINK_SIG}   # one block (thinking or text) open at a time
 
         def close():
             if st["open"] == "thinking":
                 emit("content_block_delta", {"type": "content_block_delta", "index": st["idx"],
-                                             "delta": {"type": "signature_delta", "signature": THINK_SIG}})
+                                             "delta": {"type": "signature_delta", "signature": st["sig"]}})
             if st["open"]:
                 emit("content_block_stop", {"type": "content_block_stop", "index": st["idx"]})
             st["open"] = None
@@ -1009,8 +1318,10 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 ch = chs[0]
                 dl = ch.get("delta") or {}
-                r = reasoning_of(dl) if thinking else ""
+                r, sig = reasoning_field(dl) if thinking else ("", None)
                 if r:
+                    if st["open"] != "thinking":
+                        st["sig"] = sig
                     put("thinking", r)
                 if dl.get("content"):
                     put("text", dl["content"])
@@ -1067,7 +1378,9 @@ def main():
     ap.add_argument("--keys-dir", default=None, help="folder of <provider>.key files (default: %%USERPROFILE%%\\.cc-free\\keys "
                                                      "for the real endpoint.env, else a 'keys' folder next to the env file)")
     ap.add_argument("--admin-file", default=None, help="where to write the management token (same defaults, gui\\gateway-admin.json)")
-    ap.add_argument("--dump", action="store_true", help="also write request bodies to dump.jsonl (local, contains your prompts)")
+    ap.add_argument("--dump", nargs="?", const=True, default=None,
+                    help="also write request bodies to dump.jsonl, or to the given file (local, contains your prompts)")
+    ap.add_argument("--probe", action="store_true", help="also serve /_cc/probe (diagnostics: raw provider requests, admin token)")
     ap.add_argument("--log", default=None, help="log file (default: gateway.log next to this script)")
     ap.add_argument("--egress-port", type=int, default=None, help="the egress guard's port (default: --port + 1, any free "
                                                                    "one when that is taken; cc-free.ps1 asks /_egress)")

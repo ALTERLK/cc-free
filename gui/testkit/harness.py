@@ -207,7 +207,7 @@ class Engine:
 class Stack:
     """fake upstream + real gateway on free loopback ports + a private engine config/work dir."""
 
-    def __init__(self, tag="t", upstream=None, profiles=None):
+    def __init__(self, tag="t", upstream=None, profiles=None, gw_args=()):
         """profiles: optional dict written as profiles.json next to this stack's own endpoint.env (the gateway and the
         launcher both look for it there)."""
         os.makedirs(RUN, exist_ok=True)
@@ -235,7 +235,7 @@ class Stack:
                                     "--env", self.env_file, "--log", self.gw_log,
                                     # G7: the same keys folder / admin file the GUI backend uses for CC_FREE_HOME=self.home
                                     "--keys-dir", os.path.join(self.home, "keys"),
-                                    "--admin-file", os.path.join(self.home, "gui", "gateway-admin.json")],
+                                    "--admin-file", os.path.join(self.home, "gui", "gateway-admin.json")] + list(gw_args),
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                                    creationflags=CREATE_NO_WINDOW)
         self.engines = []

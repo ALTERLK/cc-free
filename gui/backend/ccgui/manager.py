@@ -27,7 +27,7 @@ from .filevault import FileVault, prompts_on
 from .history import History, one_line
 from .memory import MemoryService
 from .modelcfg import ModelConfig, ModelError
-from .profiles import EFFORTS, load_profiles
+from .profiles import EFFORTS, THINK_OFF, load_profiles
 from .rules import RuleError, RuleStore
 from .rules import key as rule_key
 from .session import Session, SessionError
@@ -104,7 +104,7 @@ class SessionManager:
 
     def effort(self, want):
         """The effort a new engine starts with: the one asked for, else the default from Settings."""
-        return want if want in EFFORTS else self.default_effort()
+        return want if want in EFFORTS or want == THINK_OFF else self.default_effort()
 
     def profile_name(self, pid):
         p = self.profiles.get(pid)

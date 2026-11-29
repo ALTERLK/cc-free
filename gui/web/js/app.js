@@ -1006,6 +1006,9 @@
   function effortWhyNot(p, e) {
     const lv = (p && p.effort) || [];
     if (!lv.length) return "「" + (p && p.name || "这个模型") + "」不支持调思考强度（服务商不接这个参数，或还没确认）";
+    if (e === "off") return p.thinking_off ? "" : "「" + p.name + "」不能关掉思考";
+    const mapped = (p.effort_map || {})[e];
+    if (!lv.includes(e) && mapped && lv.includes(mapped)) return "「" + p.name + "」没有这一档，按「" + CF.effortLabel(mapped) + "」发";
     if (!lv.includes(e)) return "「" + p.name + "」没有这一档，会按最接近的「" + CF.effortLabel(lv.filter((x) => CF.EFFORTS.indexOf(x) <= CF.EFFORTS.indexOf(e)).pop() || lv[0]) + "」发";
     return "";
   }
@@ -1167,6 +1170,11 @@
       items.push({ t: info.label + (e === "medium" ? "（推荐）" : ""), d: why || info.desc, chk: cur === e,
         disabled: none, key: String(i + 1), cls: why && !none ? "approx" : "", on: () => pickEffort(e) });
     });
+    if (p.thinking_off || cur === "off") {
+      const why = effortWhyNot(p, "off"), info = CF.EFFORT_INFO.off;
+      items.push("sep", { t: info.label, d: why || info.desc, chk: cur === "off", disabled: !!why, key: "0",
+        on: () => pickEffort("off") });
+    }
     openPop(btnEffort, items, { place: "top", align: "right", cls: "efforts" });
   });
   function recentProfiles() {
