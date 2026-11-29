@@ -28,6 +28,7 @@ from .history import History, one_line
 from .memory import MemoryService
 from .autojudge import AutoJudge
 from .experience import Experience
+from .enhance import Enhancer
 from .modelcfg import ModelConfig, ModelError
 from .profiles import EFFORTS, THINK_OFF, load_profiles
 from .rules import RuleError, RuleStore
@@ -71,6 +72,9 @@ class SessionManager:
         # DESIGN 9t: in 自动 a model decides the actions the rules can not call routine (autojudge.py)
         self.judge = AutoJudge(cfg, complete=getattr(cfg, "judge_complete", None), default_profile=lambda: self.default_profile)
         # DESIGN 9u: experience (seed pack, learned rules) + memory delivery; learns with the memory helper's model
+        # DESIGN 9v: the prompt rewrite (✨) and the context for vague messages; the rewrite uses the memory helper's model
+        self.enhancer = Enhancer(cfg, self.history, complete=getattr(cfg, "enhance_complete", None),
+                                 default_profile=lambda: self.memory.settings()["profile_used"])
         self.experience = Experience(cfg, self.history, complete=getattr(cfg, "experience_complete", None),
                                      default_profile=lambda: self.memory.settings()["profile_used"])
         self.created = collections.OrderedDict()     # create request id -> session id
@@ -231,6 +235,7 @@ class SessionManager:
         s.on_turn_end = self.memory.turn_ended if self.cfg.memory_helper else None
         s.judge = self.judge if self.cfg.auto_judge else None
         s.experience = self.experience if self.cfg.experience else None
+        s.enhancer = self.enhancer if self.cfg.experience else None
         # G10: the auto-compact window chosen in the context panel - asked for now, else the one this conversation (or the
         # one it was forked from) had; never one larger than this model takes
         if not (isinstance(window, int) and not isinstance(window, bool)):

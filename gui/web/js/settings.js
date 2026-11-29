@@ -810,6 +810,37 @@
       return sec("experience", "经验", ...out);
     }
 
+    /* ---- DESIGN 9v: prompt help. The ✨ button in the composer rewrites a draft; short / vague messages get context. ---- */
+    let pr = null, prProblem = "";
+    async function loadPrompt() {
+      try { pr = await CF.api.get("/api/prompt"); prProblem = ""; }
+      catch (e) { prProblem = e.message || "读取失败"; }
+      render(true);
+    }
+    async function prPost(body, okText) {
+      try { await CF.api.post("/api/prompt/settings", body); if (okText) CF.toast(okText); }
+      catch (e) { CF.toast(e.message || "失败"); }
+      loadPrompt();
+    }
+    function promptSec() {
+      if (!pr) return sec("prompt", "提示词", prProblem ? note("读不到提示词设置：" + prProblem, "warn") : note("正在读取…"),
+        prProblem ? btn("重试", () => { prProblem = ""; render(true); loadPrompt(); }) : null);
+      const s = pr.settings || {}, t = pr.today || {};
+      const profs = pr.profiles || [];
+      const used = profs.find((p) => p.id === s.profile_used);
+      return sec("prompt", "提示词",
+        note("输入框里写了字之后，右下角会出现 ✨：点它（或按 Ctrl+Shift+E），cc-free 会结合这个对话、项目里的文件和相关记忆，把你的话改写得更具体、"
+          + "有范围、说清楚怎样算完成。改写结果放回输入框，你看过、改过再发送；不满意点「撤销」。"),
+        row("优化用的模型", "只在你点 ✨ 时调用一次，约 2–6 千 token。",
+          select([["", "记忆助手的模型（" + (used ? used.name : s.profile_used || "—") + "）"]].concat(profs.map((p) => [p.id, p.name])), s.profile || "",
+            (v) => prPost({ profile: v || null }, null), "优化用的模型")),
+        row("短消息自动补充上下文", "消息很短、或者只说「这个」「还是不行」时，发出时附上它最可能指的东西（这个对话改过的文件、上一步做了什么、消息里提到的文件），"
+          + "并提醒模型不清楚就先问你。不改你的原话，不调用模型。", seg([["on", "打开"], ["off", "关闭"]], s.vague_context ? "on" : "off",
+          (v) => prPost({ vague_context: v === "on" }, v === "on" ? "已打开" : "已关闭"))),
+        note("今天优化了 " + (t.calls || 0) + " 次" + (t.failed ? "（没成 " + t.failed + " 次）" : "") + " · "
+          + CF.fmtNum(t.tokens_in || 0) + " + " + CF.fmtNum(t.tokens_out || 0) + " tokens"));
+    }
+
     let focusUntil = 0;                                // opened at a section: keep it in view while the sections above load
     function render(keepScroll) {
       const el = bodyEl();
@@ -1184,6 +1215,7 @@
       out.push(connSec());
       out.push(memSec());
       out.push(expSec());
+      out.push(promptSec());
 
       if (gw) {
         const go = btn("检查 / 启动网关", async () => {
@@ -1224,6 +1256,7 @@
     loadMem();
     loadJudge();
     loadExp();
+    loadPrompt();
     loadEngine();
     loadPrivacy();
     if (focusSection && /^[a-z]+$/.test(focusSection)) {

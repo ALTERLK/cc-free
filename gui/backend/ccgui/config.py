@@ -55,6 +55,7 @@ class Config:
     judge_complete: Optional[object] = None      # tests: a fake judge model, same shape as memory_complete
     experience: bool = True                      # DESIGN 9u: memory delivery, experience, finish check, history tools
     experience_complete: Optional[object] = None # tests: a fake model for the experience learner
+    enhance_complete: Optional[object] = None    # tests: a fake model for the prompt rewrite (DESIGN 9v)
 
     def __post_init__(self):
         r = self.root

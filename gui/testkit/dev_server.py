@@ -87,6 +87,16 @@ def dev_learn(profile, system, user, purpose):
     return {"ok": True, "usage": {"in": 2100, "out": 60}, "text": json.dumps({"rules": rules}, ensure_ascii=False)}
 
 
+def dev_enhance(profile, system, user, purpose):
+    """DESIGN 9v preview: a stand-in for the ✨ rewrite - names the files of the project the draft seems to mean."""
+    draft = user.rsplit("<draft>", 1)[-1].split("</draft>", 1)[0].strip()
+    files = [f for f in ("calc.py", "test_calc.py") if f in user]
+    text = "%s\n\n- 相关文件：%s\n- 完成标准：运行 python -m unittest test_calc 全部通过\n- 只改和这件事有关的代码" % (
+        draft, "、".join(files) or "（没找到）")
+    return {"ok": True, "usage": {"in": 1800, "out": 70},
+            "text": json.dumps({"prompt": text, "changes": "点明了文件和完成标准"}, ensure_ascii=False)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4021)
@@ -112,7 +122,8 @@ def main():
     cfg = Config(root=ROOT, work_dir=stack.work, profiles_file=stack.profiles_file, manage_gateway=False, gateway_port=stack.gw_port, init_timeout=90,
                  engine_env={"CC_FREE_ENV": stack.env_file, "CC_FREE_HOME": stack.home, "GIT_CEILING_DIRECTORIES": RUN}, connector_urls={"github": mcp.url},
                  computer_args=["--fake-desktop", desk, "--fake-log", os.path.join(stack.cfg_dir, "desktop-actions.jsonl")],
-                 judge_complete=dev_judge, experience_complete=dev_learn)
+                 judge_complete=dev_judge, experience_complete=dev_learn,
+                 enhance_complete=dev_enhance)
     mem = os.path.join(cfg.config_home(), "projects", "E--demo", "memory")      # memory helper: something to look at
     os.makedirs(mem, exist_ok=True)
     for fn, name, typ, desc, body in (
