@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import RUN, until  # noqa: E402
+from ccgui.procs import WINDOWS, run_kw, spawn_kw  # noqa: E402
 
 RUN_PY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run.py")
 
@@ -44,7 +45,7 @@ class Case(unittest.TestCase):
     def launch(self, *extra):
         self.proc = subprocess.Popen([sys.executable, "-I", "-X", "utf8", RUN_PY, "--no-gateway", "--port", "0", "--root", self.root, *extra],
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=self.env(),
-                                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | 0x08000000)
+                                     **spawn_kw(new_group=True))
         box = {}
 
         def read():
@@ -131,7 +132,7 @@ class Entry(Case):
         st, hd, body = self.request(port, "/")                                   # no front-end folder yet -> the placeholder page
         self.assertEqual(st, 200)
         try:
-            self.proc.send_signal(signal.CTRL_BREAK_EVENT)
+            self.proc.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
         except (OSError, ValueError):
             self.skipTest("console control events cannot be delivered in this environment")
         try:
@@ -178,7 +179,7 @@ class LauncherSwitches(Case):
             env["CCGUI_TOKEN"] = token
         self.proc = subprocess.Popen([sys.executable, "-I", "-X", "utf8", RUN_PY, "--no-gateway", "--port", "0", "--root", self.root, *extra],
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
-                                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | 0x08000000)
+                                     **spawn_kw(new_group=True))
         box = {}
         t = threading.Thread(target=lambda: box.update(line=self.proc.stdout.readline()), daemon=True)
         t.start()
@@ -211,7 +212,7 @@ class LauncherSwitches(Case):
 
     def test_a_malformed_token_is_refused(self):
         p = subprocess.run([sys.executable, "-I", "-X", "utf8", RUN_PY, "--no-gateway", "--root", self.root], capture_output=True,
-                           text=True, timeout=30, env=dict(os.environ, CCGUI_TOKEN="bad token!"), creationflags=0x08000000)
+                           text=True, timeout=30, env=dict(os.environ, CCGUI_TOKEN="bad token!"), **run_kw())
         self.assertEqual(p.returncode, 2)
         self.assertIn("CCGUI_TOKEN", p.stderr)
         self.assertNotIn("bad token!", p.stdout + p.stderr)
@@ -247,7 +248,7 @@ class LauncherSwitches(Case):
             self.proc.wait(10)
             self.assertIn("port %d is not free" % busy, self.proc.stderr.read())
             p = subprocess.run([sys.executable, "-I", "-X", "utf8", RUN_PY, "--no-gateway", "--root", self.root, "--port", str(busy)],
-                               capture_output=True, text=True, timeout=30, env=self.env(), creationflags=0x08000000)
+                               capture_output=True, text=True, timeout=30, env=self.env(), **run_kw())
             self.assertNotEqual(p.returncode, 0, "without --port-fallback a taken port is an error")
         finally:
             taken.close()

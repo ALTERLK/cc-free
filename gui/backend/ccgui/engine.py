@@ -5,16 +5,9 @@ import subprocess
 import threading
 import uuid
 
-CREATE_NO_WINDOW = 0x08000000
-
-
-def kill_tree(pid):
-    """Kill a process and everything it started (the engine runs behind cmd.exe -> powershell -> claude.cmd -> claude.exe)."""
-    try:
-        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        pass
+# kill_tree: the engine runs behind cmd.exe -> powershell -> claude.cmd -> claude.exe on Windows, and as its own process
+# group (cc-free.py execs claude) on macOS; either way the whole tree goes (procs.py).
+from .procs import CREATE_NO_WINDOW, kill_tree, spawn_kw  # noqa: F401  (re-exported for older imports)
 
 
 class EngineGone(Exception):
@@ -72,7 +65,7 @@ class EngineProcess:
     # ---- lifecycle ---------------------------------------------------------------------------------------
     def start(self):
         self.p = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  env=self.env, cwd=self.cwd, creationflags=CREATE_NO_WINDOW)
+                                  env=self.env, cwd=self.cwd, **spawn_kw())
         threading.Thread(target=self._read_out, name=self.name + "-out", daemon=True).start()
         threading.Thread(target=self._read_err, name=self.name + "-err", daemon=True).start()
         return self

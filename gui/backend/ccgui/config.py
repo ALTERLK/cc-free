@@ -33,13 +33,14 @@ class Config:
     root: str = ROOT
     work_dir: Optional[str] = None               # default working directory of a session
     profiles_file: Optional[str] = None
-    bat: Optional[str] = None
+    bat: Optional[str] = None                    # Windows launcher (cc-free.bat -> cc-free.ps1)
+    launcher_py: Optional[str] = None            # macOS / Linux launcher (cc-free.py), run with `python`
     gateway_script: Optional[str] = None
     gateway_port: int = 4010
     gateway_args: Tuple[str, ...] = ()           # extra arguments for the gateway script (tests)
     manage_gateway: bool = True                  # start the gateway when its port does not answer
     web_dir: Optional[str] = None                # static front-end files
-    engine_argv_prefix: Optional[Tuple[str, ...]] = None   # tests: (python, mockclaude.py) instead of (cmd.exe /c, bat)
+    engine_argv_prefix: Optional[Tuple[str, ...]] = None   # tests: (python, mockclaude.py) instead of the launcher
     engine_env: dict = field(default_factory=dict)         # extra environment for engines (tests: CC_FREE_ENV / CC_FREE_HOME)
     file_checkpoints: bool = True                # engine file checkpoints, so files can be put back as they were at a message
     task_tools: bool = True                      # the engine's own task list (TaskCreate...), shown as the 进度 panel's bar
@@ -66,11 +67,19 @@ class Config:
         self.work_dir = self.work_dir or os.path.join(r, "work")
         self.profiles_file = self.profiles_file or os.path.join(r, "profiles.json")
         self.bat = self.bat or os.path.join(r, "cc-free.bat")
+        self.launcher_py = self.launcher_py or os.path.join(r, "cc-free.py")
         self.gateway_script = self.gateway_script or os.path.join(r, "gateway", "gateway.py")
         self.web_dir = self.web_dir or os.path.join(r, "gui", "web")
 
     def engine_prefix(self):
-        return list(self.engine_argv_prefix) if self.engine_argv_prefix else ["cmd.exe", "/c", self.bat]
+        """How an engine is started: through the launcher, which clears the environment, checks the endpoint and the
+        egress guard, and only then runs claude. Windows: cmd.exe /c cc-free.bat (-> cc-free.ps1). macOS / Linux:
+        python -I -X utf8 cc-free.py (it execs claude, so the engine keeps the launcher's pid and process group)."""
+        if self.engine_argv_prefix:
+            return list(self.engine_argv_prefix)
+        if os.name == "nt":
+            return ["cmd.exe", "/c", self.bat]
+        return [self.python, "-I", "-X", "utf8", self.launcher_py]
 
     def engine_tmpdir(self):
         """Where the engines keep temporary files (a background agent's output, start-up probes): a folder of cc-free's
@@ -106,8 +115,13 @@ class Config:
     def inside_root(self, path):
         """The launcher only honours a working directory inside the cc-free root (DESIGN section 7), so we enforce the same."""
         try:
-            full = os.path.normcase(os.path.abspath(path))
-            base = os.path.normcase(os.path.abspath(self.root))
+            if os.name == "nt":
+                full = os.path.normcase(os.path.abspath(path))
+                base = os.path.normcase(os.path.abspath(self.root))
+            else:                       # links resolved, and (macOS: APFS ignores case) folded - as cc-free.py does it
+                fold = (lambda x: x.lower()) if sys.platform == "darwin" else (lambda x: x)
+                full = fold(os.path.realpath(os.path.abspath(path)))
+                base = fold(os.path.realpath(os.path.abspath(self.root)))
             return full == base or full.startswith(base + os.sep)
         except (TypeError, ValueError):
             return False

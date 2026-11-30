@@ -25,10 +25,13 @@ import sys
 import threading
 import time
 
+from .procs import WINDOWS, kill_tree, run_kw, spawn_kw
+
 PACKAGE = "@anthropic-ai/claude-code"
 CHANGELOG = "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"
 VERSION_RE = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,6}$")
-CLAUDE_CMD = os.path.join("node_modules", ".bin", "claude.cmd")
+# npm's launcher for the engine: claude.cmd on Windows, claude (a link / script) on macOS and Linux
+CLAUDE_CMD = os.path.join("node_modules", ".bin", "claude.cmd" if WINDOWS else "claude")
 NPM_TIMEOUT = 60                 # npm view
 INSTALL_TIMEOUT = 1800           # npm install (about 400 MB)
 TRIAL_STARTS = 3                 # engine starts a newly switched-to version must get through
@@ -57,11 +60,33 @@ def _check_version(v):
 
 
 def find_npm():
-    for n in ("npm.cmd", "npm"):
+    for n in ("npm.cmd", "npm") if WINDOWS else ("npm",):
         p = shutil.which(n)
         if p:
             return p
+    if not WINDOWS:              # started from Finder / a .command file the PATH may not have Homebrew's folders yet
+        for d in ("/opt/homebrew/bin", "/usr/local/bin"):
+            p = os.path.join(d, "npm")
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
     return None
+
+
+def in_use(folder, run=subprocess.run):
+    """POSIX: is a process running from inside `folder` (an engine of this version)? Windows does not need this: a
+    running engine locks its folder, so renaming it away fails by itself. On macOS a rename would succeed, so the
+    process list (`ps`) is asked instead; when it can not be read the folder counts as in use (never delete blindly)."""
+    if WINDOWS:
+        return False
+    try:
+        r = run(["ps", "-axo", "command="], capture_output=True, text=True, errors="replace", timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if r.returncode != 0:
+        return True
+    want = os.path.realpath(folder).rstrip(os.sep) + os.sep
+    plain = os.path.abspath(folder).rstrip(os.sep) + os.sep
+    return any(want in line or plain in line for line in (r.stdout or "").splitlines())
 
 
 def _pkg_version(folder):
@@ -162,6 +187,8 @@ class Engines:
         if os.path.exists(target):
             return {"moved": False, "why": "target_exists"}
         os.makedirs(self.dir, exist_ok=True)
+        if in_use(self.legacy, self._run):
+            return {"moved": False, "why": "in_use", "error": "an engine is running from it"}
         try:
             os.rename(self.legacy, target)
         except OSError as e:
@@ -313,7 +340,7 @@ class Engines:
         try:
             r = self._run([npm, "view", PACKAGE, "versions", "dist-tags.latest", "--json"], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=NPM_TIMEOUT, env=self._npm_env(),
-                          cwd=self.root, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          cwd=self.root, **run_kw())
         except subprocess.TimeoutExpired:
             raise EngineError("npm_timeout", "npm 一分钟没有回应：检查一下网络（或 npm 的代理设置）", 504)
         except OSError as e:
@@ -352,7 +379,7 @@ class Engines:
         try:
             p = subprocess.Popen([npm, "install", "--prefix", stage, "--save-exact", "--no-audit", "--no-fund", PACKAGE + "@" + v],
                                  stdout=log, stderr=subprocess.STDOUT, env=self._npm_env(), cwd=stage,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                 **spawn_kw())
             if on_proc:
                 on_proc(p)
             try:
@@ -446,6 +473,8 @@ class Engines:
                 continue
             if n in bad and st["active"] and vkey(st["active"]) <= vkey(n):
                 continue
+            if in_use(p, self._run):                   # macOS: a running engine does not lock its folder
+                continue
             trash = os.path.join(self.dir, ".trash-%s-%d" % (n, int(time.time() * 1000)))
             try:
                 os.rename(p, trash)                    # all or nothing: a running engine's folder is never half deleted
@@ -471,8 +500,7 @@ def _python():
 
 def _kill_tree(p):
     try:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=30,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        kill_tree(p.pid)
     except Exception:            # noqa: BLE001
         try:
             p.kill()
@@ -589,7 +617,7 @@ class Job:
         cmd = self.check_cmd(v, baseline, out, rerun=True) if rerun else self.check_cmd(v, baseline, out)
         try:
             p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=self.e.root,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                 **spawn_kw())
             self._own(p)
             code = p.wait()
         finally:

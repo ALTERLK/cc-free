@@ -18,7 +18,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from fake_upstream import FakeUpstream  # noqa: E402
-from harness import GATEWAY, RUN, free_port, kill_tree, CREATE_NO_WINDOW  # noqa: E402
+from harness import GATEWAY, RUN, free_port, kill_tree, spawn_kw  # noqa: E402
 
 TOKEN = "tok-local-test"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -37,7 +37,7 @@ class Gw:
             self.write_profiles(profiles)
         self.proc = subprocess.Popen([sys.executable, "-I", "-X", "utf8", GATEWAY, "--port", str(self.port), "--env", self.env,
                                       "--log", os.path.join(self.dir, "gw.log")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     env=dict(os.environ, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1"), creationflags=CREATE_NO_WINDOW)
+                                     env=dict(os.environ, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1"), **spawn_kw())
         for _ in range(60):
             try:
                 self.get("/")

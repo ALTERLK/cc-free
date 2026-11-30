@@ -22,7 +22,7 @@ from .sidebar import MIN_WINDOW, SidebarStore
 from .branches import ForkStore
 from .config import MODES
 from .connectors import Connectors, ConnectorError
-from .engine import CREATE_NO_WINDOW, kill_tree
+from .procs import WINDOWS, kill_tree, spawn_kw
 from .filevault import FileVault, prompts_on
 from .history import History, one_line
 from .memory import MemoryService
@@ -391,11 +391,19 @@ class SessionManager:
         """用默认程序打开 (documents and media only, never a program) / 在文件夹中显示."""
         full, _ = self._preview_file(sid, path)
         if reveal:
-            subprocess.Popen(["explorer.exe", "/select,", full], creationflags=CREATE_NO_WINDOW)
+            if WINDOWS:
+                subprocess.Popen(["explorer.exe", "/select,", full], **spawn_kw())
+            else:
+                subprocess.Popen(["open", "-R", full], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, **spawn_kw())      # macOS: show it in Finder
             return {"ok": True}
         if preview.ext_of(full) not in preview.OPENABLE:
             raise SessionError("not_openable", "这种文件不用默认程序打开（可能会运行程序）：可以「在文件夹中显示」", 403)
-        os.startfile(full)                                    # noqa: S606 - a document, by its own app
+        if WINDOWS:
+            os.startfile(full)                                # noqa: S606 - a document, by its own app
+        else:
+            subprocess.Popen(["open", full], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, **spawn_kw())          # macOS: the document's own app
         return {"ok": True}
 
     def locate(self, sid, files):
@@ -648,7 +656,7 @@ class SessionManager:
             env.pop("CC_FREE_TMPDIR", None)
         try:
             p = subprocess.Popen(argv, cwd=self.cfg.root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+                                 stderr=subprocess.PIPE, **spawn_kw())
         except OSError as e:
             raise SessionError("rewind_failed", "启动不了引擎来恢复文件（%s）" % type(e).__name__, 500)
         try:
