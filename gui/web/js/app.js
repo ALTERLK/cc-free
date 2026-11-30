@@ -831,7 +831,7 @@
       const isOn = c.ready && on.includes(c.id);
       if (c.local) {                                   // G9: computer control
         items.push({ t: c.name, icon: "monitor", chk: isOn, disabled: !c.ready,
-          d: !c.ready ? (c.why || "这台电脑上用不了") : isOn ? "已打开 · 只在你授权的应用里点击和打字 · Ctrl+Alt+Q 停止" : "已关闭 · 让助手看屏幕、点击和打字",
+          d: !c.ready ? (c.why || "这台电脑上用不了") : isOn ? "已打开 · 只在你授权的应用里点击和打字 · " + (c.stop || "Ctrl+Alt+Q") + " 停止" : "已关闭 · 让助手看屏幕、点击和打字",
           on: () => toggleConn(c) });
         return;
       }

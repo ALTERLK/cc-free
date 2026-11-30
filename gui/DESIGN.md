@@ -1148,9 +1148,45 @@ esults\g10_deepseek.json`）
 - 经验包分平台：Windows 那几条（Git Bash、`python -X utf8`、CRLF）只发给 Windows；macOS 发 zsh 的 glob、BSD 版 sed / grep、没有 `timeout`、`python3`、Homebrew、APFS 大小写、不要 `sudo`。
 - 预览：项目根目录上面的链接（macOS 的 `/var`、`/tmp` 都是指向 `/private/...` 的链接）不再算"链接"。修好之前，放在 `/tmp` 下的项目整个都没法预览。
 - 打开文件用 `open`，在 Finder 里显示用 `open -R`。
-- 电脑操控在 macOS 上关闭，界面写着"Mac 暂不支持"。以后移植要用 Quartz 或 pyautogui，还需要在系统设置里给"辅助功能"和"屏幕录制"权限。
+- 电脑操控：macOS 版另写，见第 9y 节。
 - 新脚本：`start-gui.command`、`cc-free.sh`、`upgrade-engine.sh`、`gateway/start-gateway.sh`。`gui/g0`、`gui/spike`、`gui/prototype` 里是当初一次性的探针和原型，仍然只在 Windows 上用。
 
 **验证**
 - macOS 上单元测试全部通过（新增启动器、进程组、页面计数、POSIX 权限策略等测试）。
 - **回 Windows 要再跑一遍**：`python -I -X utf8 gui\backend\tests\run_tests.py` 和 `e2e_offline.py`。Windows 一支没有改动，但 `procs.py`、`launcher.py`、`fake_browser.py`、`housekeeping.py` 等文件重新组织过，只有在 Windows 上才能真正验证。
+
+## 9y. macOS 电脑操控（2026-11-30，分支 `mac-port`）
+
+不照搬 Windows 那套"整屏截图、按像素点"，而是用 macOS 自己的能力。所有规则仍然只在 Python 这一层：`computer_mcp.MacComputer` 继承 Windows 版的 `Computer`。
+
+**小助手「cc-free 电脑操控」**（`gui/computer/mac/main.swift`）
+- 在用户自己的 Mac 上编译：`gui/computer/mac/build.sh` 只用 `swiftc` 和系统框架，不下载任何东西。产物是 `gui/computer/mac/build/cc-free Computer.app`（不进 git），Bundle ID 是 `com.ccfree.computer`，用临时签名。
+- 后端启动时在后台检查一次：源码改了才重新编译。重新编译会让 macOS 要求重新授权，所以源码没变就不重编。
+- 通过 `open` 启动，是一个独立的应用，所以"辅助功能"和"屏幕录制"权限只给它，不给终端或 Python。给了终端，终端里跑的任何程序都能看屏幕、动鼠标。
+- 它自己不做任何决定，只按命令办事。命令走 cc-free 配置目录里的私有 Unix socket（`~/.cc-free/gui/computer/helper.sock`，权限 0600），每行一个 JSON。
+- 菜单栏有一个"● cc-free"，里面有"停止电脑操控"；⌃⌥Q 也能停；屏幕顶部有红条，这个窗口设了 `sharingType = .none`，任何截图里都看不到。停了就一直是停的状态，之后的动作命令一律拒绝。
+- `computer_mcp` 进程一没（关掉电脑操控、引擎退出），它就跟着退出。
+
+**比 Windows 版多的东西**
+- **界面结构**（无障碍接口）：
+  - `ui_elements(app)` 列出窗口里的按钮、输入框、菜单、文字，每个都有编号、角色、标题、值和位置；
+  - `press(app, id)` 不动鼠标直接按下；`set_value(app, id, text)` 直接填输入框。
+  - 比按像素点更准，截图更少，用户同时还能继续用电脑。网页和一些自绘界面里的元素读不到时，再退回截图加点击。
+- **只截已授权应用的窗口**：用 ScreenCaptureKit 按窗口截。没授权的应用、终端、像密钥文件的窗口根本不在图里，不需要事后涂黑。还没有授权的应用时，`screenshot` 只返回文字，不返回图片。
+- **本机识字**：`read_text` 用 Vision 在 Mac 上识别中英文，每一行都带位置，比放大截图再交给看图模型便宜。
+- **密码框**：系统的"安全输入"状态，或者焦点在 `AXSecureTextField` 上，就绝不打字；`set_value` 碰到密码框也拒绝。
+- **权限说明**：缺哪个权限，工具就直接说明让用户去 系统设置 → 隐私与安全性 → 辅助功能 / 屏幕录制 里打开。macOS 自己的授权提示只弹一次。
+
+**名单**
+- 永远不能授权：终端、iTerm2、Warp、Ghostty、kitty、Alacritty、WezTerm、钥匙串访问、密码、系统设置、活动监视器、脚本编辑器、自动操作、快捷指令、控制台，以及这个助手自己。
+- 当作密钥窗口：1Password、Bitwarden、KeePassXC、密码、钥匙串访问，以及标题看起来像密钥文件的窗口（规则和 Windows 版共用）。
+- cc-free 自己的窗口（标题含"cc-free"的 Chrome / Edge 窗口）不显示，也不能操作。
+- 按键用 Mac 写法：`cmd+s`、`option+left` 等；有文档前提下的新建只认 `cmd+n` / `cmd+t`。
+- 权限策略：`ui_elements`、`read_text` 只是看，算安全；`press`、`set_value` 和点击、打字同级，只对已授权的应用生效，"自动"模式下直接执行。
+
+**没有 Pillow 时**：工具结果里截图的缩略图改用系统自带的 `sips` 生成（`translate._thumb_sips`）。
+
+**测试**
+- `test_computer_mac.py`：用假助手测规则、界面结构、识字、停止、权限；再把真助手以 `--no-ui` 方式跑起来，测协议、socket 权限，以及"父进程退出它也退出"。
+- e2e 的 `test_8i_mac_computer_control`：真引擎 → MCP → 假助手。
+- **还没在真机上用真窗口实测**，要等用户在系统设置里给「cc-free 电脑操控」授权之后再做。

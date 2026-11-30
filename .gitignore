@@ -34,3 +34,6 @@ trial/
 # --- Python ---
 __pycache__/
 *.pyc
+
+# --- macOS computer-control helper, built on each Mac from gui/computer/mac/main.swift ---
+gui/computer/mac/build/

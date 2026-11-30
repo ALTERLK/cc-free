@@ -238,6 +238,7 @@ class Check(unittest.TestCase):
         for n in ("config.py", "session.py", "profiles.py", "manager.py", "branches.py", "connectors.py"):
             with open(os.path.join(CCGUI, n), encoding="utf-8") as f:
                 used |= set(re.findall(r"[\"'](--[a-zA-Z][a-zA-Z-]+)[\"'=]", f.read()))
+        used -= {"--mac-dir"}                   # computer_mcp.py's own argument (macOS), not the engine's
         self.assertEqual(used, set(ec.USED_FLAGS), "every flag cc-free passes to the engine is checked in a new version")
 
     def test_scanning_a_binary_for_flags(self):

@@ -184,7 +184,7 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
 | 升级引擎 | `upgrade-engine.bat` | `./upgrade-engine.sh` |
 | 窗口 | Edge 应用模式，配置在 `gui\edge-profile` | Chrome（没有就 Edge / Chromium）应用模式，配置在 `gui/browser-profile`；都没有就用默认浏览器打开 |
 | 引擎配置 | `%USERPROFILE%\.cc-free` | `~/.cc-free` |
-| 电脑操控 | 有 | 暂不支持 |
+| 电脑操控 | 有 | 有：本机编译的小助手「cc-free 电脑操控」，能直接读按钮和输入框（见 `gui/DESIGN.md` 第 9y 节） |
 
 需要 Python 3.10+、Node.js + npm、git（`brew install python node git`）。安装引擎（约 400 MB）：
 

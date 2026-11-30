@@ -12,6 +12,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -97,6 +98,25 @@ def engine_layout(cfg):
         print("engines: %s: %s" % (type(x).__name__, x), file=sys.stderr, flush=True)
 
 
+def mac_helper(cfg):
+    """macOS: build the computer-control helper app in the background if it is missing or its source changed (swiftc,
+    about half a minute; nothing is downloaded), so the first 电脑操控 does not wait for it. Never stops the backend."""
+    if sys.platform != "darwin":
+        return
+    script = os.path.join(cfg.root, "gui", "computer", "mac", "build.sh")
+    if not os.path.isfile(script):
+        return
+
+    def run():
+        try:
+            r = subprocess.run(["/bin/sh", script], capture_output=True, text=True, timeout=600)
+            msg = (r.stdout or r.stderr or "").strip().splitlines()[-1:] or [""]
+            print("computer helper: %s" % msg[0][:200], file=sys.stderr, flush=True)
+        except Exception as x:                  # noqa: BLE001
+            print("computer helper: %s: %s" % (type(x).__name__, x), file=sys.stderr, flush=True)
+    threading.Thread(target=run, daemon=True, name="mac-helper").start()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ccgui")
     ap.add_argument("--port", type=int, default=0, help="0 = pick a free port")
@@ -114,6 +134,7 @@ def main(argv=None):
     cfg = Config(**({"root": a.root} if a.root else {}), manage_gateway=not a.no_gateway)
     tidy("start", cfg)                          # leftovers of earlier runs; no engine of ours runs yet
     engine_layout(cfg)
+    mac_helper(cfg)
     gateway = GatewaySupervisor(cfg)
     manager = SessionManager(cfg, gateway)
     app = App(cfg, manager, gateway, token=token)

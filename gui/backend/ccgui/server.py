@@ -495,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return [{"id": c["id"], "name": c["name"], "ready": c.get("ready") if c.get("local") else c["has_token"],
                      "mode": c["mode"], "default_on": c["default_on"], "local": bool(c.get("local")),
-                     **({"why": c["why"]} if c.get("why") else {})}
+                     **{k: c[k] for k in ("why", "stop") if c.get(k)}}
                     for c in self.app.manager.connectors.view()]
         except Exception:
             return []

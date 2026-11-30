@@ -21,6 +21,7 @@ import base64
 import io
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -28,6 +29,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from desktop import BLOCKED_APPS, VK, FakeDesktop, app_id, parse_combo, secret_reason  # noqa: E402
+import macdesk  # noqa: E402
 
 STOP_MARK = "[cc-free:computer-stopped]"
 VERSION = "1"
@@ -92,7 +94,63 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["seconds"], "properties": {"seconds": {"type": "number"}}},
      "annotations": {"readOnlyHint": True}},
 ]
-ACTIONS = ("click", "move", "drag", "scroll", "type", "key", "open_application")
+ACTIONS = ("click", "move", "drag", "scroll", "type", "key", "open_application", "press", "set_value")
+
+# ---- macOS: the same tools, Mac keys, and what the accessibility tree and Vision add ----------------------------------
+INSTRUCTIONS_MAC = """cc-free computer control on macOS: you can see the user's screen and use the mouse and keyboard.
+- First call list_windows to see which apps are open, then request_access with the app ids you need (e.g. ["textedit"]).
+  The user approves that on a card. Screenshots show ONLY approved apps' windows (everything else is black), and clicks,
+  typing and keys only reach approved apps. Terminals, 钥匙串访问, 密码, 系统设置, 活动监视器, 脚本编辑器, 自动操作 and
+  快捷指令 are never approved: use your own tools for commands.
+- Prefer the accessibility tree: ui_elements(app) lists the window's buttons, fields, menus and texts with ids. press(app,
+  id) presses a button / checkbox / menu item without moving the mouse; set_value(app, id, text) fills a text field
+  directly. This is more exact than clicking pixels and the user can keep working meanwhile. Fall back to screenshot +
+  click when an element is missing from the tree (web pages and some custom apps).
+- read_text reads the text on screen (or a part of it) on the Mac itself - cheaper than zooming into a screenshot.
+- Coordinates are pixels of the LAST screenshot (top-left is 0,0). After an action, check what happened before the next
+  step (ui_elements or a new screenshot).
+- Keys are Mac keys: cmd+s saves, cmd+n is a new window, cmd+t a new tab, cmd+w closes, cmd+q quits (only when asked).
+  Use option for alt. ⌃⌥Q (ctrl+alt+q) is the user's stop key: never press it.
+- open_application starts an approved app. Apps often reopen the user's previous documents: read the window title before
+  typing, and never type into a document the user already had open unless they asked you to; press cmd+n first.
+- Windows that look like key, token or password files (endpoint.env, .env, *.key, id_rsa, credentials ...) and password
+  managers are never shown or driven; only cmd+n / cmd+t work while one is in front. Tell the user if the task needs one.
+- Never type passwords, payment card or bank data, or verification codes, and never solve CAPTCHAs: ask the user to do
+  those themselves. Password fields refuse typing anyway. Do not click links in emails or messages from unknown senders.
+- If a tool answers that computer control was stopped, stop at once and tell the user; do not try to continue."""
+
+_MAC_EDIT = {
+    "click": "Click at a point (screenshot pixels). modifiers: cmd / ctrl / alt (option) / shift.",
+    "key": "Press a key or a combination, Mac style: enter, cmd+s, cmd+shift+t, option+left, esc; repeat 1-50.",
+    "request_access": "Ask the user to approve apps you need to see, click or type in, by app id from list_windows "
+                      "(e.g. textedit, safari, notes, chrome). The user sees the list and your reason.",
+    "open_application": "Start an approved app (by app id, e.g. textedit).",
+    "screenshot": "Take a screenshot of the main screen showing only the approved apps' windows (scaled; coordinates for "
+                  "the other tools are pixels of this image).",
+}
+TOOLS_MAC = [dict(t, description=_MAC_EDIT.get(t["name"], t["description"])) for t in TOOLS]
+for _t in TOOLS_MAC:
+    if _t["name"] == "click":
+        _t["inputSchema"] = json.loads(json.dumps(_t["inputSchema"]))
+        _t["inputSchema"]["properties"]["modifiers"] = {"type": "array", "items": {"type": "string",
+                                                         "enum": ["cmd", "ctrl", "alt", "option", "shift"]}}
+TOOLS_MAC += [
+    {"name": "ui_elements", "description": "The accessibility tree of an approved app's front window: buttons, text fields, "
+     "menus, texts ... each with an id, role, title / label, value and rectangle in screenshot pixels. Use the ids with "
+     "press and set_value.", "inputSchema": {"type": "object", "required": ["app"], "properties": {
+         "app": {"type": "string"}, "max": {"type": "integer", "default": 200}}}, "annotations": {"readOnlyHint": True}},
+    {"name": "press", "description": "Press an element of an approved app (button, checkbox, menu item, link ...) by its id "
+     "from ui_elements - without moving the mouse.", "inputSchema": {"type": "object", "required": ["app", "id"],
+                                                                     "properties": {"app": {"type": "string"}, "id": {"type": "string"}}}},
+    {"name": "set_value", "description": "Fill a text field of an approved app with text by its id from ui_elements "
+     "(replaces what is in it; never a password field).", "inputSchema": {"type": "object", "required": ["app", "id", "text"],
+        "properties": {"app": {"type": "string"}, "id": {"type": "string"}, "text": {"type": "string"}}}},
+    {"name": "read_text", "description": "Read the text shown in the approved apps' windows (all of the screen, or the region "
+     "x, y, width, height in screenshot pixels), recognised on the Mac itself; each line with its rectangle.",
+     "inputSchema": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"},
+                                                      "width": {"type": "number"}, "height": {"type": "number"}}},
+     "annotations": {"readOnlyHint": True}},
+]
 
 
 class Refused(Exception):
@@ -100,6 +158,9 @@ class Refused(Exception):
 
 
 class Computer:
+    tools = TOOLS
+    instructions = INSTRUCTIONS
+
     def __init__(self, desk, max_width=1280, settle=0.35):
         self.desk, self.max_width, self.settle = desk, max(320, int(max_width)), settle
         self.grants = {}                          # app id -> how the model named it
@@ -413,6 +474,335 @@ class Computer:
         return self._text("等了 %.1f 秒。" % s)
 
 
+# ---- macOS -----------------------------------------------------------------------------------------------------------
+class MacComputer(Computer):
+    """The same rules as on Windows, with the Mac's lists and what the helper adds. Screenshots never contain an app that
+    was not granted (the helper captures only the windows named here), so nothing has to be blacked out afterwards."""
+    tools = TOOLS_MAC
+    instructions = INSTRUCTIONS_MAC
+    LOOK = ("screenshot", "zoom", "read_text")
+    NEED_AX = ("click", "move", "drag", "scroll", "type", "key", "ui_elements", "press", "set_value", "open_application")
+
+    def __init__(self, desk, max_width=1280, settle=0.35):
+        super().__init__(desk, max_width, settle)
+        self._perms = (0.0, None)
+        self._asked = False
+
+    # -- stop: the helper's menu-bar item / ⌃⌥Q count too, and the helper hears about every stop
+    def stop(self, why):
+        first = not self.stopped
+        super().stop(why)
+        if first:
+            self.desk.stop(why)
+
+    def check(self):
+        if not self.stopped:
+            try:
+                why = self.desk.status()
+            except OSError:
+                why = "电脑操控助手没有回应"
+            if why:
+                self.stop(why)
+        super().check()
+
+    # -- who may be driven
+    @staticmethod
+    def secret(info):
+        app = (info or {}).get("app") or ""
+        if app in macdesk.SECRET_MAC:
+            return "%s（密码 / 钥匙串）" % macdesk.SECRET_MAC[app]
+        return secret_reason(info)
+
+    def is_self(self, info):
+        return (info.get("app") in ("chrome", "edge", "chromium", "safari", "firefox")
+                and any(t.lower() in (info.get("title") or "").lower() for t in SELF_TITLES)) \
+            or info.get("bundle") == macdesk.BUNDLE_ID
+
+    def allowed(self, info, what, secret_ok=False):
+        app, title = info.get("app") or "", info.get("title") or ""
+        if self.is_self(info):
+            raise Refused("那是 cc-free 自己的窗口，不能%s" % what)
+        why = self.secret(info)
+        if why and not secret_ok:
+            raise Refused("这个窗口不能%s：%s。它不会出现在截图里。要新文档就先按 cmd+n（新窗口）或 cmd+t（新标签页）；"
+                          "如果任务确实要用这个文件，请告诉用户自己处理。" % (what, why))
+        if app in macdesk.BLOCKED_MAC:
+            raise Refused("%s（%s）不能用电脑操控%s：命令请用你自己的工具执行" % (macdesk.BLOCKED_MAC[app], app, what))
+        if app not in self.grants:
+            raise Refused("%s「%s」还没获得授权，不能%s。先用 request_access 申请（app id：%s）" % (
+                info.get("name") or app or "这个窗口", title, what, app))
+
+    def visible(self):
+        """(window ids that may be shown, notes on what is left out): granted apps' windows only, never secret ones."""
+        wids, notes = [], []
+        for w in self.desk.windows():
+            app = w.get("app")
+            if app not in self.grants or app in macdesk.BLOCKED_MAC or self.is_self(w):
+                continue
+            why = self.secret(w)
+            if why:
+                notes.append("%s「%s」" % (w.get("name") or app, w.get("title")))
+                continue
+            wids.append(w.get("wid"))
+        return wids, notes
+
+    # -- permissions (asked of macOS for the helper app, never for Terminal / Python)
+    def perms(self):
+        t, p = self._perms
+        if p is None or time.time() - t > 2.0:
+            p = self.desk.perms()
+            self._perms = (time.time(), p)
+        return p
+
+    def need(self, name):
+        if name in ("wait", "request_access", "list_windows"):
+            return
+        p = self.perms()
+        missing = []
+        if name in self.LOOK and not p.get("screen"):
+            missing.append("屏幕录制")
+        if name in self.NEED_AX and not p.get("accessibility"):
+            missing.append("辅助功能")
+        if missing:
+            if not self._asked:
+                self._asked = True
+                try:
+                    self.desk.h.call("ask_perms")               # macOS shows its own prompt for the helper app
+                except OSError:
+                    pass
+            raise Refused("macOS 还没给「cc-free 电脑操控」%s权限。请用户打开 系统设置 → 隐私与安全性 → %s，"
+                          "打开「cc-free 电脑操控」（屏幕录制改完后要在 cc-free 里关掉再打开一次电脑操控）。这一步你不能代劳。"
+                          % ("和".join(missing), "、".join(missing)))
+
+    def call(self, name, a):
+        try:
+            if name not in ("wait",):
+                self.check()
+            self.need(name)
+            fn = getattr(self, "t_" + name, None)
+            if fn is None:
+                raise Refused("没有这个工具：%s" % name)
+            content = fn(a or {})
+            if name in ACTIONS:
+                time.sleep(self.settle)
+                self.check()
+            return {"content": content}
+        except macdesk.Stopped as e:
+            self.stop(str(e))
+            return {"content": self._text(
+                "%s 电脑操控已停止（%s）。不要再继续操作：告诉用户已经停下，需要的话请用户在 cc-free 里重新打开电脑操控。"
+                % (STOP_MARK, self.stopped)), "isError": True}
+        except macdesk.PasswordField as e:
+            return {"content": self._text("%s：密码要用户自己输入" % e), "isError": True}
+        except Refused as e:
+            return {"content": self._text(str(e)), "isError": True}
+        except (OSError, ValueError) as e:
+            return {"content": self._text("没做成：%s" % e), "isError": True}
+
+    # -- tools
+    def t_list_windows(self, a):
+        rows = []
+        for w in self.desk.windows():
+            app = w.get("app")
+            if self.is_self(w):
+                continue
+            row = {"app": app, "name": w.get("name"), "title": w.get("title"), "foreground": bool(w.get("foreground")),
+                   "approved": app in self.grants, "blocked": app in macdesk.BLOCKED_MAC or None,
+                   "rect": self.shot_rect(w.get("rect"))}
+            why = self.secret(w)
+            if why:
+                row["hidden"] = why + "：不会出现在截图里，不能操作"
+            rows.append(row)
+        return self._text(json.dumps({"windows": rows, "approved": sorted(self.grants)}, ensure_ascii=False))
+
+    def t_request_access(self, a):
+        apps = a.get("apps")
+        if isinstance(apps, str):
+            apps = [apps]
+        if not isinstance(apps, list) or not apps or len(apps) > 10:
+            raise Refused("apps 要列出 1 到 10 个应用 id")
+        ok, no = [], []
+        for n in apps:
+            aid = macdesk.mac_alias(str(n))
+            if not aid:
+                continue
+            if aid in macdesk.BLOCKED_MAC:
+                no.append("%s（%s：不能授权）" % (aid, macdesk.BLOCKED_MAC[aid]))
+            else:
+                self.grants[aid] = str(n)
+                ok.append(aid)
+        msg = "用户已授权：%s。" % ("、".join(ok) or "无")
+        if no:
+            msg += "没有授权：%s。" % "；".join(no)
+        return self._text(msg + " 已授权的全部应用：%s。截图只显示这些应用的窗口。" % "、".join(sorted(self.grants)))
+
+    def _image_b64(self, data):
+        return {"type": "image", "data": data, "mimeType": "image/jpeg"}
+
+    def t_screenshot(self, a):
+        s, sw, sh = self.scale()
+        wids, notes = self.visible()
+        cx, cy = self.desk.cursor()
+        head = "屏幕 %d×%d 点。%s。鼠标在 (%d, %d)。" % (self.desk.size()[0], self.desk.size()[1], self.where(), int(cx / s), int(cy / s))
+        hid = (" 没有显示 %d 个可能含密钥 / 密码的窗口：%s（不要试图读取或操作它们）。" % (len(notes), "、".join(notes))) if notes else ""
+        if not wids:
+            return self._text(head + " 截图只显示已授权应用的窗口，现在没有可显示的窗口（先 list_windows，再 request_access；"
+                              "应用要开着窗口）。" + hid)
+        data, w, h = self.desk.capture(wids, width=sw)
+        return self._text("截图 %d×%d（只有已授权应用的窗口，其它地方是黑的）。%s%s" % (w, h, head, hid)) + [self._image_b64(data)]
+
+    def t_zoom(self, a):
+        s, sw, sh = self.scale()
+        try:
+            x, y, w, h = (float(a[k]) for k in ("x", "y", "width", "height"))
+        except (KeyError, TypeError, ValueError):
+            raise Refused("zoom 要 x, y, width, height 四个数字")
+        x, y = max(0, x), max(0, y)
+        w, h = min(w, sw - x), min(h, sh - y)
+        if w < 4 or h < 4:
+            raise Refused("区域太小或在截图外")
+        wids, notes = self.visible()
+        if not wids:
+            raise Refused("没有可显示的已授权窗口")
+        data, pw, ph = self.desk.capture(wids, crop=(x * s, y * s, w * s, h * s), width=1280, quality=0.85)
+        return self._text("放大：截图中 (%d, %d) 起 %d×%d 的区域。之后的坐标仍按整张截图算。" % (x, y, w, h)) + [self._image_b64(data)]
+
+    def t_read_text(self, a):
+        s, sw, sh = self.scale()
+        crop = None
+        if any(k in a for k in ("x", "y", "width", "height")):
+            try:
+                x, y, w, h = (float(a[k]) for k in ("x", "y", "width", "height"))
+            except (KeyError, TypeError, ValueError):
+                raise Refused("read_text 的区域要 x, y, width, height 四个数字（或者都不给，读整个屏幕）")
+            x, y = max(0, x), max(0, y)
+            w, h = min(w, sw - x), min(h, sh - y)
+            if w < 4 or h < 4:
+                raise Refused("区域太小或在截图外")
+            crop = (x * s, y * s, w * s, h * s)
+        wids, notes = self.visible()
+        if not wids:
+            raise Refused("没有可读的已授权窗口（先 request_access）")
+        lines = self.desk.ocr(wids, crop)
+        rows = [{"text": ln.get("text"), "rect": self.shot_rect(ln.get("rect"))} for ln in lines[:400]]
+        return self._text(json.dumps({"lines": rows, "count": len(lines)}, ensure_ascii=False))
+
+    def t_open_application(self, a):
+        aid = macdesk.mac_alias(str(a.get("app") or ""))
+        if not aid:
+            raise Refused("要给出应用 id")
+        if aid in macdesk.BLOCKED_MAC:
+            raise Refused("%s 不能用电脑操控打开" % macdesk.BLOCKED_MAC[aid])
+        if aid not in self.grants:
+            raise Refused("%s 还没获得授权：先用 request_access 申请" % aid)
+        self.desk.launch(aid)
+        for _ in range(30):
+            if self.desk.foreground().get("app") == aid:
+                break
+            time.sleep(0.2)
+        fg = self.desk.foreground()
+        why = self.secret(fg)
+        hint = (" 注意：前台窗口%s，不会显示、不能操作。先按 cmd+n 或 cmd+t 新建文档，再看标题确认。" % why) if why else \
+            " 先看窗口标题：如果打开的是用户原有的文档，不要在里面输入，先按 cmd+n 新建。"
+        return self._text("已启动 %s。%s。%s" % (aid, self.where(), hint))
+
+    def t_click(self, a):
+        px, py = self.phys(a.get("x"), a.get("y"))
+        button = a.get("button") or "left"
+        if button not in ("left", "right", "middle"):
+            raise Refused("button 只能是 left / right / middle")
+        try:
+            count = min(3, max(1, int(a.get("count") or 1)))
+        except (TypeError, ValueError):
+            count = 1
+        mods = [m.lower() for m in a.get("modifiers") or [] if isinstance(m, str)]
+        if any(m not in ("cmd", "command", "ctrl", "control", "alt", "option", "shift") for m in mods):
+            raise Refused("modifiers 只能是 cmd / ctrl / alt（option）/ shift")
+        self.allowed(self.desk.window_at(px, py), "点击")
+        self.desk.click(px, py, button, count, mods)
+        return self._text("已%s (%s, %s)。%s。" % ({1: "点击", 2: "双击", 3: "三击"}[count] if button == "left" else
+                                                 ("右键点击" if button == "right" else "中键点击"), a.get("x"), a.get("y"), self.where()))
+
+    def t_key(self, a):
+        combo = a.get("keys")
+        if not isinstance(combo, str) or not combo.strip():
+            raise Refused("keys 不能为空")
+        try:
+            key, code, mods = macdesk.parse_mac_combo(combo)
+        except ValueError as e:
+            raise Refused(str(e))
+        if key == "q" and "ctrl" in mods and "alt" in mods:
+            raise Refused("⌃⌥Q 是急停键，不能按")
+        try:
+            rep = min(50, max(1, int(a.get("repeat") or 1)))
+        except (TypeError, ValueError):
+            rep = 1
+        norm = "+".join(sorted(mods) + [key])
+        new_doc = norm in ("cmd+n", "cmd+t")
+        if new_doc:
+            rep = 1
+        self._front_ok("按键", secret_ok=new_doc)
+        for _ in range(rep):
+            self.check()
+            self.desk.key_code(code, mods)
+            time.sleep(0.03)
+        return self._text("已按 %s%s。%s。" % (combo, " ×%d" % rep if rep > 1 else "", self.where()))
+
+    # -- the accessibility tree
+    def _app_window(self, app):
+        aid = macdesk.mac_alias(str(app or ""))
+        if not aid:
+            raise Refused("要给出应用 id")
+        ws = [w for w in self.desk.windows() if w.get("app") == aid]
+        if not ws:
+            raise Refused("%s 现在没有打开的窗口（list_windows 看看；需要的话 open_application）" % aid)
+        w = ws[0]                                              # front-most window of that app
+        return aid, w
+
+    def t_ui_elements(self, a):
+        aid, w = self._app_window(a.get("app"))
+        self.allowed(w, "读取界面")
+        try:
+            mx = min(400, max(20, int(a.get("max") or 200)))
+        except (TypeError, ValueError):
+            mx = 200
+        tree = self.desk.tree(w["pid"], mx)
+        title = tree.get("window") or ""
+        if self.secret({"app": aid, "title": title}):
+            raise Refused("这个窗口不能读取：%s" % self.secret({"app": aid, "title": title}))
+        rows = []
+        for e in tree.get("elements", []):
+            r = dict(e)
+            if r.get("rect"):
+                r["rect"] = self.shot_rect(r["rect"])
+            rows.append(r)
+        return self._text(json.dumps({"app": aid, "window": title, "elements": rows,
+                                      "truncated": bool(tree.get("truncated"))}, ensure_ascii=False))
+
+    def t_press(self, a):
+        aid, w = self._app_window(a.get("app"))
+        self.allowed(w, "操作")
+        eid = str(a.get("id") or "")
+        if not re.fullmatch(r"\d+(?:\.\d+)*", eid):
+            raise Refused("id 要用 ui_elements 给出的编号（如 0.3.1）")
+        r = self.desk.press(w["pid"], eid)
+        return self._text("已按下 %s 的 %s「%s」。界面可能变了：需要的话重新 ui_elements。" % (aid, (r or {}).get("role") or "元素",
+                                                                           (r or {}).get("title") or eid))
+
+    def t_set_value(self, a):
+        aid, w = self._app_window(a.get("app"))
+        self.allowed(w, "输入文字")
+        eid, text = str(a.get("id") or ""), a.get("text")
+        if not re.fullmatch(r"\d+(?:\.\d+)*", eid):
+            raise Refused("id 要用 ui_elements 给出的编号（如 0.3.1）")
+        if not isinstance(text, str):
+            raise Refused("text 要是文字")
+        if len(text) > 5000:
+            raise Refused("一次最多 5000 个字")
+        self.desk.set_value(w["pid"], eid, text)
+        return self._text("已把 %s 的元素 %s 设成 %d 个字的内容。" % (aid, eid, len(text)))
+
+
 # ---- the stop key and the red bar (real desktop only) --------------------------------------------------------------------
 def watch_hotkey(comp, interval=0.05):
     keys = [VK["ctrl"], VK["alt"], VK["q"]]
@@ -485,9 +875,9 @@ def serve(comp, rfile=None, wfile=None):
         if meth == "initialize":
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "protocolVersion": p.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
-                "serverInfo": {"name": "cc-free-computer", "version": VERSION}, "instructions": INSTRUCTIONS}})
+                "serverInfo": {"name": "cc-free-computer", "version": VERSION}, "instructions": comp.instructions}})
         elif meth == "tools/list":
-            send({"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"tools": comp.tools}})
         elif meth == "tools/call":
             send({"jsonrpc": "2.0", "id": mid, "result": comp.call(p.get("name"), p.get("arguments") or {})})
         elif meth == "ping":
@@ -502,15 +892,37 @@ def main(argv=None):
     ap.add_argument("--no-overlay", action="store_true")
     ap.add_argument("--fake-desktop", default=None, help="tests: a JSON spec; nothing real is touched")
     ap.add_argument("--fake-log", default=None)
+    ap.add_argument("--mac-dir", default=None, help="macOS: cc-free's own folder for the helper's socket")
+    ap.add_argument("--fake-mac", default=None, help="tests: a JSON spec for a fake macOS helper; nothing real is touched")
     a = ap.parse_args(argv)
     if sys.stdin is None or sys.stdout is None:
         return 2
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
+    if a.fake_mac:
+        with open(a.fake_mac, encoding="utf-8") as f:
+            comp = MacComputer(macdesk.MacDesktop(macdesk.FakeMacHelper(json.load(f), log=a.fake_log)), a.max_width, settle=0.0)
+        serve(comp)
+        return 0
     if a.fake_desktop:
         with open(a.fake_desktop, encoding="utf-8") as f:
             desk = FakeDesktop(json.load(f), log=a.fake_log)
         comp = Computer(desk, a.max_width, settle=0.0)
+    elif sys.platform == "darwin":
+        helper = macdesk.MacHelper(a.mac_dir or os.path.join(os.path.expanduser("~"), ".cc-free", "gui", "computer"))
+        helper.start()
+        desk = macdesk.MacDesktop(helper)
+        comp = MacComputer(desk, a.max_width)
+        if not a.no_overlay:
+            desk.overlay(True)
+        try:
+            serve(comp)
+        finally:
+            try:
+                helper.call("quit")
+            except OSError:
+                pass
+        return 0
     else:
         from desktop import WinDesktop
         comp = Computer(WinDesktop(), a.max_width)
