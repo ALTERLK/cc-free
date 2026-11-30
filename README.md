@@ -1,71 +1,42 @@
 # cc-free
 
-一个仿 Claude 桌面应用的图形界面，背后跑的是**原版 Claude Code 引擎**（2.1.328），模型换成你自己的 OpenAI 兼容服务商（deepseek、GLM、Qwen 等）。
+一个仿 Claude 桌面应用的图形界面，背后跑的是**原版 Claude Code 引擎**（Windows 上固定 2.1.328，Mac 上实测 2.1.332），模型换成你自己的 OpenAI 兼容服务商（deepseek、GLM、Qwen 等）。
 
 ```
-浏览器窗口 (Edge 应用模式)  ──►  GUI 后端 (Python)  ──►  Claude Code 引擎  ──►  本地网关 127.0.0.1:4010  ──►  你的服务商
-       gui\web                    gui\backend            app\ (npm 安装)          gateway\gateway.py       (OpenAI 格式)
+浏览器窗口 (Edge / Chrome 应用模式)  ──►  GUI 后端 (Python)  ──►  Claude Code 引擎  ──►  本地网关 127.0.0.1:4010  ──►  你的服务商
+       gui/web                          gui/backend            engines/ (npm 安装)      gateway/gateway.py       (OpenAI 格式)
 ```
 
 - **引擎**：智能体循环、工具、子代理、自动压缩、`@` 文件、斜杠命令、skills、MCP、检查点回退，都由引擎自己完成。cc-free 通过 stream-json 和控制请求驱动它，不重写这些逻辑。
 - **网关**：把引擎发出的 Anthropic Messages 请求翻译成 OpenAI `chat/completions`，按模型名路由到不同服务商，带新图片的请求自动转给看图模型。网关不依赖任何第三方包。
-- **隔离**：不读也不写 `~\.claude`、VS Code 扩展和你平时的 Edge 配置。引擎的配置和历史放在 `%USERPROFILE%\.cc-free`。启动脚本发现目标地址是 Anthropic 的服务器时会拒绝启动。
+- **隔离**：不读也不写 `~/.claude`、VS Code 扩展和你平时的浏览器配置。引擎的配置和历史放在 `~/.cc-free`（Windows 是 `%USERPROFILE%\.cc-free`）。启动脚本发现目标地址是 Anthropic 的服务器时会拒绝启动。
 
-> 引擎是 Anthropic 的程序，不包含在本仓库里（`app\` 已被忽略），需要自己按下面的步骤安装。
+> 引擎是 Anthropic 的程序，不包含在本仓库里（`engines/` 已被忽略），需要自己按使用说明里的步骤安装。
 
-## 需要什么
+## 选你的系统，下载你的那部分
 
-| 软件 | 用途 |
-|---|---|
-| Windows 10/11 + Microsoft Edge | 界面窗口（Edge 应用模式，cc-free 用自己的独立配置目录） |
-| Python 3.10+ | 后端和网关，只用标准库。电脑操控（可选）另外需要 Pillow 和 tkinter，Anaconda 自带 |
-| Node.js + npm | 只在安装引擎时用一次 |
-| Git for Windows | Claude Code 在 Windows 上通过 Git Bash 执行命令 |
-| 一个 OpenAI 兼容服务商的 API key | 例如 4SAPI、AnonRouter |
+cc-free 有 Windows 和 macOS 两个版本，**共用同一份代码**：界面、后端、网关、权限策略都一样，只有启动脚本、窗口和电脑操控按系统各写一份。所以下载时只需要拿你那个系统的包：
 
-## 安装
+| | Windows 10/11 | macOS 12+ |
+|---|---|---|
+| **下载** | [cc-free-windows.zip](https://github.com/ALTERLK/cc-free/releases/latest) | [cc-free-macos.zip](https://github.com/ALTERLK/cc-free/releases/latest) |
+| **使用说明** | [docs/windows.md](https://github.com/ALTERLK/cc-free/blob/main/docs/windows.md) | [docs/macos.md](https://github.com/ALTERLK/cc-free/blob/main/docs/macos.md) |
+| 怎么启动 | 双击 `start-gui.bat` | 双击 `cc-free.app`（先运行一次 `./make-mac-app.sh --install` 生成），或双击 `start-gui.command` |
+| 界面窗口 | Edge 应用模式，配置在 `gui\edge-profile` | Chrome 应用模式（没有就用 Edge / Chromium，都没有就用默认浏览器），配置在 `gui/browser-profile` |
+| 只用终端 | `gateway\start-gateway.bat` + `cc-free.bat` | `gateway/start-gateway.sh` + `./cc-free.sh` |
+| 升级引擎 | `upgrade-engine.bat` | `./upgrade-engine.sh` |
+| 需要装 | Python 3.10+、Node.js、Git for Windows、Edge | Python 3.10+、Node.js、git、Chrome（`brew install python node git`） |
+| 配置和历史 | `%USERPROFILE%\.cc-free` | `~/.cc-free` |
+| 电脑操控 | 有（Pillow + tkinter） | 有（本机编译的小助手「cc-free 电脑操控」，要开 2 项系统权限） |
+| 急停 | Ctrl+Alt+Q，或鼠标推到屏幕左上角 | ⌃⌥Q，或菜单栏里的「停止电脑操控」 |
 
-### 1. 安装引擎
+两个包的内容是同一份仓库，只去掉了另一个系统的启动脚本、说明和用户手册里的截图视频（Python 代码两边共用，没有拆）。想要完整仓库就 `git clone`，两个系统的文件都在里面。包里**没有引擎**（Anthropic 的程序，不能随仓库分发），按使用说明里的步骤自己装。
 
-在仓库根目录执行。版本固定为 2.1.328：cc-free 用到的协议细节（见 `gui\PROTOCOL.md`）是按这个版本实测的。
+界面上的快捷键、应用名和路径会按系统显示：Mac 上显示 ⌘、`~/…`，Windows 上显示 Ctrl、`C:\…`。
 
-```powershell
-npm install --prefix app --cache npm-cache @anthropic-ai/claude-code@2.1.328
-```
+**用户手册**：每个功能的截图和操作录像在 [docs/manual](https://github.com/ALTERLK/cc-free/blob/main/docs/manual/README.md)（在 macOS 上录的，Windows 版的界面和操作一样，快捷键换成 Ctrl）。
 
-装好后应该有 `app\node_modules\.bin\claude.cmd`。第一次启动 cc-free 时它会被自动搬到 `engines\2.1.328\`，以后的版本都装在 `engines\` 下（见下面的“升级引擎”）。
-
-### 2. 填写 `endpoint.env`
-
-```powershell
-Copy-Item endpoint.env.example endpoint.env
-notepad endpoint.env
-```
-
-GUI 用法下，引擎只连本地网关，这样填：
-
-```ini
-# 引擎 → 本地网关
-BASE_URL=http://127.0.0.1:4010
-AUTH_TOKEN=<自己生成一串随机字符，只用于本机网关认证>
-MODEL=normal
-ALLOWED_HOSTS=127.0.0.1
-
-# 网关 → 默认服务商（profiles.json 里 upstream 为 "default" 的模型走这里）
-OPENAI_BASE_URL=https://你的服务商/v1
-OPENAI_API_KEY=<你的 key>
-OPENAI_MODEL=
-```
-
-生成随机令牌：
-
-```powershell
--join ((48..57)+(97..122) | Get-Random -Count 40 | ForEach-Object {[char]$_})
-```
-
-`endpoint.env` 是明文，已经写进 `.gitignore`。别把它放进会云同步的文件夹，也不要提交。
-
-### 3. 模型（`profiles.json`）
+## 配置模型（`profiles.json`，两个系统相同）
 
 `profiles.json` 定义有哪些服务商（`providers`）和模型（`profiles`），以及默认模型（`default`）、看图模型（`vision`）和默认思考强度。仓库里自带三个例子：
 
@@ -75,50 +46,9 @@ OPENAI_MODEL=
 | `glm` | z-ai/glm-5.3-flash-uncensored | AnonRouter |
 | `qwen-vl` | qwen/qwen3-vl-235b（看图） | AnonRouter |
 
-除 `default` 以外的服务商，key 不写进任何文件：启动后在 **设置 → 模型** 里填，保存到 `%USERPROFILE%\.cc-free\keys\<服务商>.key`。网关会自动重新读取，不用重启。在设置页里也可以添加服务商、从服务商拉取模型列表、测试连接。
+除 `default` 以外的服务商，key 不写进任何文件：启动后在 **设置 → 模型** 里填，保存到 `~/.cc-free/keys/<服务商>.key`（Windows 是 `%USERPROFILE%\.cc-free\keys\<服务商>.key`）。网关会自动重新读取，不用重启。在设置页里也可以添加服务商、从服务商拉取模型列表、测试连接。
 
-## 启动
-
-双击 `start-gui.bat`，或者：
-
-```powershell
-.\start-gui.bat
-```
-
-它的步骤：
-1. 找到 `pythonw.exe`：优先用 `CC_FREE_PYTHONW` 指定的，然后找 PATH，最后找 `D:\ProgramData\anaconda3`。
-2. 启动 `gui\launcher.py`，再由它启动后端。网关没在运行时，后端会自动启动网关。
-3. 打开一个独立的 Edge 应用窗口。
-
-没有控制台窗口，出错时会弹提示框。关掉最后一个窗口时，后端、引擎和它自己启动的网关都会一起退出。
-
-Python 不在 PATH 里时，先指定 `CC_FREE_PYTHONW`：
-
-```powershell
-$env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
-```
-
-### 只用终端（不开界面）
-
-1. 先单独启动网关，这个窗口要一直开着：
-
-   ```powershell
-   .\gateway\start-gateway.bat
-   ```
-
-2. 再开一个终端：
-
-   ```powershell
-   .\cc-free.bat
-   ```
-
-   会在 `work\` 目录里开一个交互式 Claude Code。一次性任务用：
-
-   ```powershell
-   .\cc-free.bat -p "你的任务"
-   ```
-
-## 升级引擎
+## 升级引擎（两个系统相同）
 
 引擎的自动更新是关着的，版本只在你升级时变。cc-free 每天问一次 npm 有没有新版本（只连 npm，可以在设置里关掉），有的话设置按钮上出一个小点。
 
@@ -135,7 +65,7 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
 上一个版本会留着，随时可以一键回去。
 
 - **界面**：设置 → 引擎 → 升级到 x.y.z…
-- **终端**：
+- **终端**（Windows 用 `upgrade-engine.bat`，macOS 把它换成 `./upgrade-engine.sh`，参数一样）：
 
   ```powershell
   .\upgrade-engine.bat
@@ -164,49 +94,18 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
 
 ## 数据放在哪里
 
-| 位置 | 内容 |
+| 位置（Windows / macOS 相同的写一个） | 内容 |
 |---|---|
 | `engines\` | 各版本的引擎（当前版本和上一个版本）、`active.json`、每个版本的兼容检查报告 |
-| `%USERPROFILE%\.cc-free` | 引擎配置、对话记录、文件备份、权限规则，`keys\` 里存服务商 key |
+| `%USERPROFILE%\.cc-free`（macOS：`~/.cc-free`） | 引擎配置、对话记录、文件备份、权限规则，`keys\` 里存服务商 key |
 | `gui\state` | 后端端口、日志（`launcher.log`、`backend.log`，不含 key） |
-| `gui\edge-profile` | cc-free 窗口专用的 Edge 配置（主题、草稿、窗口位置）。启动和退出时会清理用不到的组件 |
+| `gui\edge-profile`（macOS：`gui/browser-profile`） | cc-free 窗口专用的浏览器配置（主题、草稿、窗口位置）。启动和退出时会清理用不到的组件 |
 | `%TEMP%\cc-free` | 引擎的临时文件，会自动清理 |
 | `gateway\gateway.log` | 每个请求记一行（不含内容、不含 key） |
 
-## macOS
-
-同一份代码在 macOS 上也能跑（细节见 `gui/DESIGN.md` 第 9x 节）。和 Windows 的差别：
-
-| | Windows | macOS |
-|---|---|---|
-| 启动界面 | `start-gui.bat` | 双击 `cc-free.app`（先运行一次 `./make-mac-app.sh --install` 生成，带 cc-free 图标，会装进 `~/Applications`，可以拖到程序坞）；或者双击 `start-gui.command` |
-| 只用终端 | `gateway\start-gateway.bat` + `cc-free.bat` | `gateway/start-gateway.sh` + `./cc-free.sh` |
-| 升级引擎 | `upgrade-engine.bat` | `./upgrade-engine.sh` |
-| 窗口 | Edge 应用模式，配置在 `gui\edge-profile` | Chrome（没有就 Edge / Chromium）应用模式，配置在 `gui/browser-profile`；都没有就用默认浏览器打开 |
-| 引擎配置 | `%USERPROFILE%\.cc-free` | `~/.cc-free` |
-| 电脑操控 | 有 | 有：本机编译的小助手「cc-free 电脑操控」，能直接读按钮和输入框（见 `gui/DESIGN.md` 第 9y 节） |
-
-需要 Python 3.10+、Node.js + npm、git（`brew install python node git`）。安装引擎（约 400 MB）：
-
-```bash
-npm install --prefix engines/2.1.332 --cache npm-cache @anthropic-ai/claude-code@2.1.332
-```
-
-```bash
-echo '{"active": "2.1.332"}' > engines/active.json
-```
-
-`endpoint.env` 的写法和 Windows 一样。放好之后收紧权限：
-
-```bash
-chmod 600 endpoint.env ~/.cc-free/keys/*
-```
-
-测试命令把 `python` 换成 `python3`，路径用 `/`。
-
 ## 测试
 
-这些测试都是离线的：用假模型和假服务商，不花 API 费用。
+这些测试都是离线的：用假模型和假服务商，不花 API 费用。Windows：
 
 ```powershell
 python -I -X utf8 gui\backend\tests\run_tests.py
@@ -216,7 +115,44 @@ python -I -X utf8 gui\backend\tests\run_tests.py
 python -I -X utf8 gui\backend\tests\e2e_offline.py
 ```
 
-macOS：`python3 -I -X utf8 gui/backend/tests/run_tests.py`、`python3 -I -X utf8 gui/backend/tests/e2e_offline.py`。改过跨平台代码后，两个系统都要各跑一遍。
+macOS 把 `python` 换成 `python3`，路径用 `/`：
+
+```bash
+python3 -I -X utf8 gui/backend/tests/run_tests.py
+```
+
+```bash
+python3 -I -X utf8 gui/backend/tests/e2e_offline.py
+```
+
+有些测试只在对应的系统上跑（比如 `test_computer_mac.py` 里要真机的部分，在 Windows 上会跳过），所以跳过的数量两边不同，属于正常。
+
+## 给要改代码的人：两个版本怎么一起维护
+
+**原则**：平台相关的地方都写成「Windows 一支保持原样 + POSIX 一支」，不是另起一个版本。改跨平台的代码之后，**Windows 和 macOS 都要各跑一遍上面的两个测试**，因为每次只能在手边那个系统上验证，另一个系统的回归要靠测试发现。
+
+**哪些文件是各系统自己的**
+
+| | Windows | macOS |
+|---|---|---|
+| 启动脚本 | `start-gui.bat`、`cc-free.bat`、`cc-free.ps1`、`upgrade-engine.bat`、`gateway\start-gateway.bat` | `start-gui.command`、`cc-free.sh`、`cc-free.py`、`upgrade-engine.sh`、`gateway/start-gateway.sh`、`make-mac-app.sh` |
+| 电脑操控 | `gui/computer/desktop.py`（Pillow + tkinter） | `gui/computer/macdesk.py` + `gui/computer/mac/main.swift`（本机编译的小助手） |
+| 图标 | `gui/web/icon.ico` | `gui/web/icon.icns`（`swift gui/tools/make_mac_icon.swift` 生成） |
+| 专有测试 | （Windows 那批权限策略测试固定用 Windows 风格，在任何系统上都能跑） | `test_policy_posix.py`、`test_computer_mac.py` |
+
+其余都是共用的：`gui/backend/ccgui/`、`gui/web/`、`gateway/*.py`、`gui/launcher.py`（里面按系统分支）。
+
+**适配时要注意的地方**
+
+- **路径**：`ccgui/policy.py`（权限策略）有两种风格，按 cc-free 根目录的写法自动选：带盘符的是 Windows，否则是 POSIX。模块内部路径一直是 Windows 形状，要读文件或交给别的模块之前才转换。新写的代码别直接拼 `\` 或 `/`，用 `os.path`。
+- **进程**：`ccgui/procs.py`。Windows 用 `taskkill /T /F` 结束整个进程树；POSIX 上子进程自成一个进程组，关闭时先 SIGTERM，2 秒后还在再 SIGKILL，并且只对自己起的进程组发信号。
+- **窗口什么时候算关了**：Windows 看浏览器配置文件夹里的锁文件；macOS 上 Chrome 关掉最后一个窗口后不会退出，所以改成看页面心跳（`gui/state/pages.json`），最后一个页面走了才停后端。
+- **引擎的启动命令**：`config.engine_prefix()`，Windows 是 `cmd.exe /c cc-free.bat`，其它系统是 `python -I -X utf8 cc-free.py`。
+- **界面文字**：`gui/web/js/util.js` 里的 `CF.os()` 会把 Ctrl 换成 ⌘、Windows 路径换成 `/`、Windows 才有的应用名换成 Mac 的。新加的界面文字如果提到快捷键或路径，要经过它。
+- **经验包**（发给模型的提示）：Windows 那几条（Git Bash、`python -X utf8`、CRLF）只发给 Windows；macOS 发 zsh、BSD 版 sed / grep、没有 `timeout`、`python3`、Homebrew 这些坑。
+- **权限和输入法**：macOS 电脑操控的几个坑（权限一次只请求一项、屏幕录制要重启小助手才生效、拼音输入法吞按键、新建文本框头一串字会被丢）都有记录，改电脑操控之前先读 `gui/DESIGN.md` 第 9y 节。**不要随手改 `gui/computer/mac/main.swift` 或 `Info.plist`**：重新编译会让用户重新授权。
+
+**怎么加一个只属于某个系统的东西**：先看 `gui/DESIGN.md` 第 9x 节（macOS 适配）的做法，照着「平台分支 + 对应测试」写；不确定会不会影响另一个系统，就先在手边的系统上跑完整测试，再请另一个系统的人跑一遍。
 
 ## 文档
 

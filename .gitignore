@@ -42,3 +42,6 @@ gui/computer/mac/build.noindex/
 # macOS app built by make-mac-app.sh
 /cc-free.app/
 /.cc-free.app.building/
+
+# release packages built by make-release.sh
+dist/
