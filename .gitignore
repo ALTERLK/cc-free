@@ -18,6 +18,7 @@ npm-cache/
 
 # --- the window's own Edge profile, runtime state, logs ---
 gui/edge-profile/
+gui/browser-profile/
 gui/state/
 *.log
 *.lock
