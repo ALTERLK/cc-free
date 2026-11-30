@@ -378,7 +378,14 @@ def parse_rule(r):
 
 
 def norm_path(p):
-    p = str(p or "").replace("\\", "/")
+    p = str(p or "")
+    if os.name != "nt":                         # macOS / Linux: '//a/b' is the absolute /a/b, '~/a' is in the home folder
+        if p.startswith("//"):
+            p = p[1:]
+        elif p.startswith("~/"):
+            p = os.path.expanduser("~") + p[1:]
+        return p.lower().rstrip("/")
+    p = p.replace("\\", "/")
     m = re.match(r"^//([a-zA-Z])/(.*)$", p)
     if m:
         p = m.group(1) + ":/" + m.group(2)
@@ -592,8 +599,9 @@ def suggestions(name, inp):
         return out
     if name in ("Read", "Glob", "Grep"):
         d = os.path.dirname(abs_path(inp.get("file_path") or inp.get("path")))
-        return [{"type": "addRules", "rules": [{"toolName": "Read", "ruleContent": "//%s/%s/**" % (
-            d[0].lower(), d[3:].replace("\\", "/"))}], "behavior": "allow", "destination": "session"}]
+        content = "/%s/**" % d if os.name != "nt" else "//%s/%s/**" % (d[0].lower(), d[3:].replace("\\", "/"))
+        return [{"type": "addRules", "rules": [{"toolName": "Read", "ruleContent": content}], "behavior": "allow",
+                 "destination": "session"}]
     if name == "WebFetch":
         host = urllib.parse.urlsplit(str(inp.get("url", ""))).hostname or ""
         return [{"type": "addRules", "rules": [{"toolName": "WebFetch", "ruleContent": "domain:" + host}],

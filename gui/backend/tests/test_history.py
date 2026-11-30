@@ -19,6 +19,13 @@ REAL = os.path.join(HERE, "fixtures", "transcript.real.jsonl")
 
 
 def junction(link, target):
+    """A folder link: a junction on Windows, a symbolic link on macOS / Linux."""
+    if os.name != "nt":
+        try:
+            os.symlink(target, link, target_is_directory=True)
+            return True
+        except OSError:
+            return False
     r = subprocess.run(["cmd", "/c", "mklink", "/J", link, target], capture_output=True)
     return r.returncode == 0
 

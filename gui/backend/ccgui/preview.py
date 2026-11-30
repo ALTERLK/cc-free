@@ -78,11 +78,18 @@ def resolve(roots, path):
     not key-like and not reached through a link. -> absolute path; PreviewError otherwise."""
     if not isinstance(path, str) or not path.strip() or "\x00" in path or len(path) > 1000:
         raise PreviewError("bad_path", "路径不对")
-    roots = [os.path.realpath(r) for r in roots if r]
+    raw = [os.path.abspath(r) for r in roots if r]
+    roots = [os.path.realpath(r) for r in raw]
     if not roots:
         raise PreviewError("no_root", "这个对话没有工作目录", 404)
     p = path.strip().strip('"')
     full = os.path.abspath(p if os.path.isabs(p) else os.path.join(roots[0], p))
+    # links ABOVE a root are not the project's (macOS: /var and /tmp are links to /private/...): spell the root's part
+    # the real way, so the check below only sees links inside the project
+    for a, r in zip(raw, roots):
+        if a != r and _inside(full, a):
+            full = os.path.normpath(os.path.join(r, os.path.relpath(full, a)))
+            break
     if SECRET_NAME.search(os.path.basename(full)):
         raise PreviewError("secret", "密钥类文件不预览", 403)
     if os.path.realpath(full) != full and os.path.normcase(os.path.realpath(full)) != os.path.normcase(full):
@@ -101,7 +108,11 @@ def resolve(roots, path):
 def info(full, root=None):
     st = os.stat(full)
     k = kind_of(full)
-    rel = os.path.relpath(full, root).replace("\\", "/") if root and _inside(full, os.path.realpath(root)) else full
+    rel = full
+    for base in ((os.path.realpath(root), os.path.abspath(root)) if root else ()):   # macOS: /var, /tmp are links
+        if _inside(full, base):
+            rel = os.path.relpath(full, base).replace("\\", "/")
+            break
     return {"path": rel, "name": os.path.basename(full), "kind": k, "label": LABEL.get(k, "文件"), "size": st.st_size,
             "mtime": int(st.st_mtime * 1000), "openable": ext_of(full) in OPENABLE}
 

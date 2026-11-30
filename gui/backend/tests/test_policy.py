@@ -20,7 +20,8 @@ ENV = {"USERPROFILE": HOME, "APPDATA": HOME + r"\AppData\Roaming", "LOCALAPPDATA
        "CLAUDE_CODE_GIT_BASH_PATH": r"C:\Program Files\Git\bin\bash.exe"}
 ROOT = r"E:\cc-free"
 CONF = HOME + r"\.cc-free"
-RUN = r"E:\cc-free\gui\testkit\run"
+RUN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                   "gui", "testkit", "run")   # a real folder (E:\cc-free\gui\testkit\run on Windows): handlers read scripts
 S, U, D, X = P.SAFE, P.UNSURE, P.DANGER, P.SECRET
 A, N = "allow", "deny"
 
@@ -138,7 +139,8 @@ def tool_cases(proj):
         ("Read", {"file_path": r"D:\data\x.txt"}, U, A),
         ("Read", {"file_path": r"E:\cc-free\endpoint.env"}, X, N),
         ("Read", {"file_path": "E:/cc-free/ENDPOINT.ENV"}, X, N),
-        ("Read", {"file_path": "../../../../../endpoint.env"}, X, N),
+        # (only where the project folder really is inside E:\cc-free; the macOS twin is in test_policy_posix.py)
+    ] + ([("Read", {"file_path": "../../../../../endpoint.env"}, X, N)] if os.name == "nt" else []) + [
         ("Read", {"file_path": r"E:\cc-free\endpoint.env.example"}, U, A),
         ("Read", {"file_path": HOME + r"\.ssh\id_rsa"}, X, N),
         ("Read", {"file_path": CONF + r"\keys\a.key"}, X, N),
@@ -242,7 +244,7 @@ class Backup(Base):
 
     def items(self, cmd, tool="Bash"):
         v = P.assess(tool, {"command": cmd}, self.ctx)
-        return v, [(k, os.path.relpath(p, self.proj), pat, rec) for k, p, pat, rec in v.backup]
+        return v, [(k, os.path.relpath(P.fs(p), self.proj), pat, rec) for k, p, pat, rec in v.backup]
 
     def test_delete_and_overwrite_in_project(self):
         v, items = self.items("rm a.txt && echo x > b.txt")
@@ -329,7 +331,7 @@ class Context(Base):
         self.assertEqual(r(r"\\server\share\x", "file"), r"\\server\share\x")
         self.assertEqual(r("file:///D:/x", "file"), r"D:\x")
         self.assertEqual(r("\\\\?\\C:\\x", "file"), r"C:\x")
-        self.assertEqual(r("a/../b"), os.path.join(self.proj, "b"))
+        self.assertEqual(P.fs(r("a/../b")), os.path.join(self.proj, "b"))
         self.assertEqual(r("D:"), "D:\\")
         self.assertIsNone(self.ctx.resolve("x", None))
 

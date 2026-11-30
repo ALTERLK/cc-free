@@ -68,6 +68,8 @@ class SettingsFile(Base):
         self.assertTrue(path.startswith(self.env.cfg.gui_dir("launch")), "inside cc-free's own config dir")
         perms = self.settings(s)
         env_file = os.path.join(self.env.root, "endpoint.env").replace("\\", "/")
+        if os.name != "nt":
+            env_file = "/" + env_file                     # the engine's spelling of an absolute path: //Users/...
         self.assertIn("Read(%s)" % env_file, perms["deny"])
         self.assertIn("Edit(%s)" % env_file, perms["deny"])
         self.assertIn("Read(%s*)" % env_file, perms["deny"], "endpoint.env.bak and friends too")
