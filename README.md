@@ -173,6 +173,37 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
 | `%TEMP%\cc-free` | 引擎的临时文件，会自动清理 |
 | `gateway\gateway.log` | 每个请求记一行（不含内容、不含 key） |
 
+## macOS
+
+同一份代码在 macOS 上也能跑（细节见 `gui/DESIGN.md` 第 9x 节）。和 Windows 的差别：
+
+| | Windows | macOS |
+|---|---|---|
+| 启动界面 | `start-gui.bat` | 双击 `start-gui.command` |
+| 只用终端 | `gateway\start-gateway.bat` + `cc-free.bat` | `gateway/start-gateway.sh` + `./cc-free.sh` |
+| 升级引擎 | `upgrade-engine.bat` | `./upgrade-engine.sh` |
+| 窗口 | Edge 应用模式，配置在 `gui\edge-profile` | Chrome（没有就 Edge / Chromium）应用模式，配置在 `gui/browser-profile`；都没有就用默认浏览器打开 |
+| 引擎配置 | `%USERPROFILE%\.cc-free` | `~/.cc-free` |
+| 电脑操控 | 有 | 暂不支持 |
+
+需要 Python 3.10+、Node.js + npm、git（`brew install python node git`）。安装引擎（约 400 MB）：
+
+```bash
+npm install --prefix engines/2.1.332 --cache npm-cache @anthropic-ai/claude-code@2.1.332
+```
+
+```bash
+echo '{"active": "2.1.332"}' > engines/active.json
+```
+
+`endpoint.env` 的写法和 Windows 一样。放好之后收紧权限：
+
+```bash
+chmod 600 endpoint.env ~/.cc-free/keys/*
+```
+
+测试命令把 `python` 换成 `python3`，路径用 `/`。
+
 ## 测试
 
 这些测试都是离线的：用假模型和假服务商，不花 API 费用。
@@ -184,6 +215,8 @@ python -I -X utf8 gui\backend\tests\run_tests.py
 ```powershell
 python -I -X utf8 gui\backend\tests\e2e_offline.py
 ```
+
+macOS：`python3 -I -X utf8 gui/backend/tests/run_tests.py`、`python3 -I -X utf8 gui/backend/tests/e2e_offline.py`。改过跨平台代码后，两个系统都要各跑一遍。
 
 ## 文档
 

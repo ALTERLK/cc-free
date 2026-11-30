@@ -33,6 +33,9 @@ def tools(*calls):
     return "[[tools: %s]]" % " ;; ".join("%s|%s" % (n, json.dumps(i)) for n, i in calls)
 
 
+SEED_MARK = "python -X utf8" if os.name == "nt" else "python3 -m pip"   # a line only this system's pack has
+
+
 class Recall(unittest.TestCase):
     def setUp(self):
         os.makedirs(RUN, exist_ok=True)
@@ -93,10 +96,19 @@ class Rules(unittest.TestCase):
 
     def test_the_system_text_has_the_seed_the_family_hint_and_general_rules(self):
         t = self.exp.system_text("deepseek-v4.1-flash")
-        self.assertIn("python -X utf8", t)
+        self.assertIn(SEED_MARK, t)
         self.assertIn("(DeepSeek)", t)
         self.assertNotIn("(GLM)", self.exp.system_text("qwen3-coder"))
         self.assertLess(len(E.SEED), 6000, "the seed stays small (about 1.5k tokens)")
+        for plat in ("windows", "macos", "linux"):
+            self.assertLess(len(E.seed_for(plat)), 6000, plat)
+            self.assertIn("Read a file before editing it", E.seed_for(plat))
+        self.assertIn("Git Bash", E.seed_for("windows"))
+        mac = E.seed_for("macos")
+        self.assertIn("zsh", mac)
+        self.assertIn("python3", mac)
+        self.assertNotIn("Git Bash", mac)
+        self.assertEqual(E.SEED, E.seed_for(E.PLATFORM), "this machine's pack is the one sent")
         self.exp.add_rule({"do": "提交信息用中文写"})
         self.exp.add_rule({"do": "先跑 lint 再提交", "when": {"tools": ["Bash"]}})
         self.exp.add_rule({"do": "候选的规则不送", "status": "candidate"}, status="candidate")
@@ -106,7 +118,7 @@ class Rules(unittest.TestCase):
         self.assertNotIn("候选的规则不送", t)
         self.exp.set_settings({"seed": False})
         t = self.exp.system_text("deepseek")
-        self.assertNotIn("python -X utf8", t)
+        self.assertNotIn(SEED_MARK, t)
         self.assertIn("提交信息用中文写", t)
 
     def test_triggers_hits_and_exclusion(self):
@@ -335,7 +347,7 @@ class InSession(unittest.TestCase):
     def test_the_engine_gets_the_pack_the_hooks_and_the_history_server(self):
         s, c = self.new()
         f = s._init_fields()
-        self.assertIn("python -X utf8", f["appendSystemPrompt"])
+        self.assertIn(SEED_MARK, f["appendSystemPrompt"])
         self.assertEqual(sorted(f["hooks"]), ["PostToolUse", "PreCompact", "PreToolUse", "SessionStart", "Stop",
                                               "UserPromptSubmit"])
         self.assertEqual(f["sdkMcpServers"], ["ccfree"])
