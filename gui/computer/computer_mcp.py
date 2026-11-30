@@ -492,6 +492,38 @@ class MacComputer(Computer):
         self._screen_asked = 0.0      # when macOS was asked for 屏幕录制
         self._revived = False         # the helper was started again once after that (see _may_revive)
 
+    # -- typing: say so when the text is not in the field afterwards (the model twice read a blank screenshot as done)
+    def t_type(self, a):
+        out = super().t_type(a)
+        note = self._typed_note(a.get("text") or "")
+        if note:
+            out[0]["text"] += note
+        return out
+
+    def _typed_note(self, text):
+        """Read the focused field back (accessibility). Only a field that can be read and holds the whole value counts;
+        anything else (a web page, a value cut at 300 characters, no focused field) is not judged."""
+        want = re.sub(r"\s+", "", text)[-12:]
+        if not want:
+            return ""
+        try:
+            time.sleep(0.15)
+            pid = self.desk.foreground().get("pid")
+            els = self.desk.tree(pid, 120).get("elements", []) if pid else []
+        except (OSError, ValueError, macdesk.HelperError):
+            return ""
+        f = next((e for e in els if e.get("focused") and e.get("editable")), None)
+        if not f or "Text" not in str(f.get("role") or ""):
+            return ""
+        v = f.get("value")
+        v = v if isinstance(v, str) else ""
+        if len(v) > 300 and v.endswith("…"):
+            return ""
+        if want in re.sub(r"\s+", "", v):
+            return ""
+        return ("注意：输入后读了一下这个文本框，里面%s，没有刚输入的字，很可能没打进去。先截图或用 read_text 看清楚，"
+                "确认之前不要说已经完成。" % ("是空的" if not v else "只有「%s」" % v[-40:]))
+
     # -- stop: the helper's menu-bar item / ⌃⌥Q count too, and the helper hears about every stop
     def stop(self, why):
         first = not self.stopped
