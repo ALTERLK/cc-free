@@ -15,9 +15,9 @@
 
   const sec = (id, title, ...kids) => h("section", { class: "set-sec", "data-sec": id }, h("h3", { text: title }), ...kids);
   const row = (title, desc, control) => h("div", { class: "set-row" },
-    h("div", { class: "set-l" }, h("div", { class: "set-t", text: title }), desc ? h("div", { class: "set-d", text: desc }) : null),
+    h("div", { class: "set-l" }, h("div", { class: "set-t", text: title }), desc ? h("div", { class: "set-d", text: CF.os(desc) }) : null),
     h("div", { class: "set-c" }, control));
-  const note = (text, cls) => h("p", { class: "set-note" + (cls ? " " + cls : ""), text });
+  const note = (text, cls) => h("p", { class: "set-note" + (cls ? " " + cls : ""), text: CF.os(text) });
   const btn = (label, on, cls) => {
     const b = h("button", { class: "btn" + (cls ? " " + cls : ""), type: "button", text: label });
     b.addEventListener("click", on);
@@ -858,7 +858,7 @@
       catch (e) { CF.toast(e.message || "失败"); return null; }
       finally { render(true); }
     }
-    const isPath = (v) => /^[A-Za-z]:[\\/]|^\\\\/.test(v);
+    const isPath = (v) => /^[A-Za-z]:[\\/]|^\\\\/.test(v) || (CF.MAC && /^(\/|~\/)/.test(v));       // macOS: /Users/..., ~/...
     async function libInspect(v) {
       v = String(v || "").trim();
       if (!v) { CF.toast("先填一个 GitHub 地址或本地文件夹"); return; }

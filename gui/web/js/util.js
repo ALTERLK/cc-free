@@ -3,6 +3,22 @@
   "use strict";
   const CF = (window.CF = window.CF || {});
 
+  /* macOS: the same page in a Mac window. Texts written for Windows are worded for the Mac by CF.os - our own UI
+     texts only (settings, cards, tooltips), never a message, a file or anything the model wrote. */
+  CF.MAC = /Mac/.test(navigator.platform || "") || /Macintosh/.test(navigator.userAgent || "");
+  CF.os = (s) => {
+    if (!CF.MAC || s == null) return s;
+    return String(s)
+      .replace(/Ctrl\+Alt\+Q/g, "⌃⌥Q")                         // computer control's stop key: the real Control key
+      .replace(/Ctrl\+Shift\+([A-Z])/g, "⌘⇧$1")
+      .replace(/Ctrl\+([A-Z])(?![A-Za-z])/g, "⌘$1")
+      .replace(/终端、注册表编辑器、任务管理器/g, "终端、钥匙串访问、系统设置、活动监视器")
+      .replace(/ ?Windows 通知/g, "系统通知")
+      .replace(/「经验包」（Windows 路径、/g, "「经验包」（路径、")
+      .replace(/([\w>])\\(?=[\w<])/g, "$1/")                       // gui\experience.json, projects\<项目>\memory
+      .replace(/\b(app|engines)\\(?=[，。\s"]|$)/g, "$1/");
+  };
+
   const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   CF.esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC[c]);
 
