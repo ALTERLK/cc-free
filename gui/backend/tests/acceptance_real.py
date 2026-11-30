@@ -32,7 +32,7 @@ from ccgui.gateway_sup import GatewaySupervisor, probe  # noqa: E402
 from ccgui.manager import SessionManager  # noqa: E402
 from ccgui.server import App, make_server  # noqa: E402
 
-ROOT = r"E:\cc-free"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))     # the cc-free root (E:\cc-free on Windows)
 PROD_LOG = os.path.join(ROOT, "gateway", "gateway.log")
 RUN_DIR = os.path.join(ROOT, "gui", "testkit", "run")
 OUT_JSON = os.path.join(ROOT, "gui", "g1-acceptance-real.json")

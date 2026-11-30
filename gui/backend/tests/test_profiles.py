@@ -12,8 +12,8 @@ from ccgui.profiles import MIN_AUTOCOMPACT, load_profiles, legacy_profile  # noq
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="prof-", dir=r"E:\cc-free\gui\testkit\run") if os.path.isdir(r"E:\cc-free\gui\testkit\run") \
-            else tempfile.mkdtemp(prefix="prof-")
+        run = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "gui", "testkit", "run")
+        self.root = tempfile.mkdtemp(prefix="prof-", dir=run) if os.path.isdir(run) else tempfile.mkdtemp(prefix="prof-")
         os.makedirs(os.path.join(self.root, "prompts"))
         with open(os.path.join(self.root, "prompts", "p.txt"), "w", encoding="utf-8") as f:
             f.write("plain")

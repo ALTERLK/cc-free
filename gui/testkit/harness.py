@@ -21,8 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from fake_upstream import FakeUpstream  # noqa: E402
 
-ROOT = r"E:\cc-free"
-BAT = ROOT + r"\cc-free.bat"
+ROOT = os.path.dirname(os.path.dirname(HERE))     # the cc-free root (E:\cc-free on Windows)
+BAT = os.path.join(ROOT, "cc-free.bat")
 GATEWAY = ROOT + r"\gateway\gateway.py"
 RUN = os.path.join(HERE, "run")
 LOCAL_TOKEN = "mock-local-token"          # fake, local only

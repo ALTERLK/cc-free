@@ -28,7 +28,7 @@ from ccgui.config import Config  # noqa: E402
 from ccgui.manager import SessionManager  # noqa: E402
 from ccgui.server import App, make_server  # noqa: E402
 
-ROOT = r"E:\cc-free"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))     # the cc-free root (E:\cc-free on Windows)
 GH_TOKEN = "github_pat_E2EFAKE0123456789abcdefghijklmn"     # made up: only the fake MCP server (G8) knows it
 PROFILES = {"version": 2, "default": "normal", "vision": "seer", "profiles": {
     "normal": {"name": "Normal", "upstream": "default", "model": "mock-a"},
