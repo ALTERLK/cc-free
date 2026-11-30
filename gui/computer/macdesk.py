@@ -19,7 +19,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAC = os.path.join(HERE, "mac")
-APP = os.path.join(MAC, "build", "cc-free Computer.app")
+APP = os.path.join(MAC, "build.noindex", "cc-free Computer.app")       # .noindex: not listed among the apps
 BUILD = os.path.join(MAC, "build.sh")
 BUNDLE_ID = "com.ccfree.computer"
 

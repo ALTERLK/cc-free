@@ -2,17 +2,31 @@
 # cc-free (macOS): builds cc-free.app - double-click it (or click it in the Dock / Launchpad / Spotlight) to open the GUI,
 # the same as start-gui.command but with cc-free's own icon and no Terminal window.
 #
-#   ./make-mac-app.sh             -> cc-free.app in this folder (not in git)
-#   ./make-mac-app.sh --install   -> also copies it to ~/Applications (Launchpad / Spotlight find it there)
+#   ./make-mac-app.sh --install   -> ~/Applications/cc-free.app (Launchpad / Spotlight find it there)
+#   ./make-mac-app.sh             -> cc-free.app in this folder instead (not in git)
+# Only one of them at a time: two copies would show up as two cc-free apps.
 #
 # The app is a small shell script: it finds Python 3.10+ and starts gui/launcher.py of THIS cc-free folder (its path is
 # written into the app, so a copy elsewhere still finds it; rebuild after moving the folder). Nothing is downloaded.
 # The icon is gui/web/icon.icns (drawn by gui/tools/make_mac_icon.swift). Windows: start-gui.bat.
 set -eu
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-APP="$ROOT/cc-free.app"
 ID="com.ccfree.app"
-TMP="$ROOT/.cc-free.app.building"
+LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+if [ "${1:-}" = "--install" ]; then
+  APP="$HOME/Applications/cc-free.app"
+  OTHER="$ROOT/cc-free.app"
+else
+  APP="$ROOT/cc-free.app"
+  OTHER="$HOME/Applications/cc-free.app"
+fi
+if [ -e "$APP" ] && [ "$(/usr/bin/defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" != "$ID" ]; then
+  echo "$APP exists and is not cc-free's: left alone" >&2
+  exit 5
+fi
+# built out of Spotlight's sight (.noindex), so a half-made app is never listed
+BUILDDIR="$ROOT/gui/state/app.noindex"
+TMP="$BUILDDIR/cc-free.app"
 rm -rf "$TMP"
 mkdir -p "$TMP/Contents/MacOS" "$TMP/Contents/Resources"
 cp "$ROOT/gui/web/icon.icns" "$TMP/Contents/Resources/icon.icns"
@@ -66,18 +80,18 @@ exit 0
 EOF
 chmod 755 "$TMP/Contents/MacOS/cc-free"
 codesign --force --sign - --identifier "$ID" "$TMP" >/dev/null 2>&1 || true
+mkdir -p "$(dirname "$APP")"
 rm -rf "$APP"
 mv "$TMP" "$APP"
+rmdir "$BUILDDIR" 2>/dev/null || true
 touch "$APP"                                   # Finder picks up the icon
+"$LSR" -f "$APP" >/dev/null 2>&1 || true
 echo "built: $APP"
-if [ "${1:-}" = "--install" ]; then
-  DEST="$HOME/Applications/cc-free.app"
-  if [ -e "$DEST" ] && [ "$(/usr/bin/defaults read "$DEST/Contents/Info" CFBundleIdentifier 2>/dev/null)" != "$ID" ]; then
-    echo "$DEST exists and is not cc-free's: left alone" >&2
-    exit 5
-  fi
-  mkdir -p "$HOME/Applications"
-  rm -rf "$DEST"
-  cp -R "$APP" "$DEST"
-  echo "installed: $DEST (drag it to the Dock to keep it there)"
+# the other place's copy (from an earlier run) goes: one cc-free app in the lists, not two
+if [ -e "$OTHER" ] && [ "$(/usr/bin/defaults read "$OTHER/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$ID" ]; then
+  "$LSR" -u "$OTHER" >/dev/null 2>&1 || true
+  rm -rf "$OTHER"
+  echo "removed the other copy: $OTHER"
 fi
+[ "${1:-}" = "--install" ] && echo "drag it from ~/Applications to the Dock to keep it there"
+exit 0
