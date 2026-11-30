@@ -426,6 +426,8 @@ let INTERESTING_ROLES: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton",
     "AXDisclosureTriangle", "AXRow", "AXCell", "AXStaticText", "AXHeading", "AXImage", "AXList", "AXOutline", "AXTable",
     "AXWebArea", "AXToolbar", "AXGroup", "AXScrollArea", "AXSheet", "AXDialog", "AXMenuBarItem", "AXDateField", "AXColorWell"]
 
+let EDITABLE_ROLES: Set<String> = ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"]
+
 func axTree(pid: pid_t, maxNodes: Int) throws -> [String: Any] {
     let win = try rootWindow(pid: pid)
     var rows: [[String: Any]] = []
@@ -452,8 +454,14 @@ func axTree(pid: pid_t, maxNodes: Int) throws -> [String: Any] {
         if AXUIElementCopyActionNames(el, &names) == .success, let acts = names as? [String], acts.contains(kAXPressAction) {
             row["pressable"] = true
         }
+        // a text field / area is listed even when empty (a new document): set_value and type need to find it
+        var settable: DarwinBoolean = false
+        if EDITABLE_ROLES.contains(role), AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success,
+           settable.boolValue, !secure {
+            row["editable"] = true
+        }
         let meaningful = row["title"] != nil || row["label"] != nil || row["value"] != nil || row["placeholder"] != nil
-            || row["pressable"] != nil || secure
+            || row["pressable"] != nil || row["editable"] != nil || secure
         if path.isEmpty || (INTERESTING_ROLES.contains(role) && meaningful) { rows.append(row) }
         for (i, k) in children(el).enumerated() {
             walk(k, path.isEmpty ? "\(i)" : "\(path).\(i)", depth + 1)
