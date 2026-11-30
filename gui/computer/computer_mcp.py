@@ -486,7 +486,11 @@ class MacComputer(Computer):
     def __init__(self, desk, max_width=1280, settle=0.35):
         super().__init__(desk, max_width, settle)
         self._perms = (0.0, None)
-        self._asked = False
+        self._asked = set()           # permissions macOS was asked for (its prompt is shown once each)
+        self._pending = None          # the one asked for and not on yet: no second prompt meanwhile
+        self._relaunched = 0.0
+        self._screen_asked = 0.0      # when macOS was asked for 屏幕录制
+        self._revived = False         # the helper was started again once after that (see _may_revive)
 
     # -- stop: the helper's menu-bar item / ⌃⌥Q count too, and the helper hears about every stop
     def stop(self, why):
@@ -501,9 +505,26 @@ class MacComputer(Computer):
                 why = self.desk.status()
             except OSError:
                 why = "电脑操控助手没有回应"
+                if self._may_revive():
+                    try:
+                        self.desk.relaunch()
+                        self._perms, self._relaunched = (0.0, None), time.time()
+                        why = self.desk.status()
+                    except OSError:
+                        pass
             if why:
                 self.stop(why)
         super().check()
+
+    def _may_revive(self):
+        """Switching 屏幕录制 on in System Settings makes macOS quit the running helper (and "退出并重新打开" reopens it
+        without its arguments, so it ends at once): that is the user granting, not stopping - found in the real run.
+        So once, within a while after 屏幕录制 was asked for, a vanished helper is started again. Any other time a
+        helper that is gone stops computer control, as before."""
+        if self._pending == "screen" and not self._revived and time.time() - self._screen_asked < 1800:
+            self._revived = True
+            return True
+        return False
 
     # -- who may be driven
     @staticmethod
@@ -554,25 +575,47 @@ class MacComputer(Computer):
             self._perms = (time.time(), p)
         return p
 
+    PERM_NAME = {"accessibility": "辅助功能", "screen": "屏幕录制"}
+    PERM_PANE = {"accessibility": "辅助功能", "screen": "屏幕与系统录音（较早的系统叫「屏幕录制」）"}
+
     def need(self, name):
         if name in ("wait", "request_access", "list_windows"):
             return
-        p = self.perms()
-        missing = []
-        if name in self.LOOK and not p.get("screen"):
-            missing.append("屏幕录制")
-        if name in self.NEED_AX and not p.get("accessibility"):
-            missing.append("辅助功能")
-        if missing:
-            if not self._asked:
-                self._asked = True
-                try:
-                    self.desk.h.call("ask_perms")               # macOS shows its own prompt for the helper app
-                except OSError:
-                    pass
-            raise Refused("macOS 还没给「cc-free 电脑操控」%s权限。请用户打开 系统设置 → 隐私与安全性 → %s，"
-                          "打开「cc-free 电脑操控」（屏幕录制改完后要在 cc-free 里关掉再打开一次电脑操控）。这一步你不能代劳。"
-                          % ("和".join(missing), "、".join(missing)))
+        want = (["accessibility"] if name in self.NEED_AX else []) + (["screen"] if name in self.LOOK else [])
+        missing = [w for w in want if not self.perms().get(w)]
+        if ("screen" in missing or self._pending == "screen") and "screen" in self._asked \
+                and not self.perms().get("screen") and time.time() - self._relaunched > 5:
+            # a running app hears of a new 屏幕录制 grant only once it starts again: so restart the helper and look
+            self._relaunched = time.time()
+            try:
+                self.desk.relaunch()
+            except OSError:
+                pass
+            self._perms = (0.0, None)
+            missing = [w for w in want if not self.perms().get(w)]
+        if not missing:
+            return
+        if self._pending and not self.perms().get(self._pending):
+            which = self._pending
+        else:
+            which = missing[0]
+        # ONE permission at a time: with two macOS prompts at once the user switches one on and the other is lost
+        if which not in self._asked:
+            self._asked.add(which)
+            if which == "screen":
+                self._screen_asked = time.time()
+            try:
+                self.desk.ask_perm(which)                       # macOS shows its own prompt for the helper app
+            except OSError:
+                pass
+        self._pending = which
+        later = [self.PERM_NAME[w] for w in missing if w != which]
+        raise Refused("macOS 还没给「cc-free 电脑操控」%s权限。请用户打开 系统设置 → 隐私与安全性 → %s，"
+                      "打开「cc-free 电脑操控」；如果 macOS 问要不要退出并重新打开，选「稍后」。这一步你不能代劳。"
+                      "用户说开好了再试一次。%s"
+                      % (self.PERM_NAME[which], self.PERM_PANE[which],
+                         ("一次只开一项：%s等这一项开好之后再说。" % "、".join(later)) if later else
+                         ("这一项要先开好，之后才轮到%s。" % self.PERM_NAME[missing[0]]) if which not in missing else ""))
 
     def call(self, name, a):
         try:
@@ -649,7 +692,7 @@ class MacComputer(Computer):
             return self._text(head + " 截图只显示已授权应用的窗口，现在没有可显示的窗口（先 list_windows，再 request_access；"
                               "应用要开着窗口）。" + hid)
         data, w, h = self.desk.capture(wids, width=sw)
-        return self._text("截图 %d×%d（只有已授权应用的窗口，其它地方是黑的）。%s%s" % (w, h, head, hid)) + [self._image_b64(data)]
+        return self._text("截图 %d×%d（只有已授权应用的窗口；其它地方是空的，看起来是白色或黑色，那里的东西都不在图里）。%s%s" % (w, h, head, hid)) + [self._image_b64(data)]
 
     def t_zoom(self, a):
         s, sw, sh = self.scale()

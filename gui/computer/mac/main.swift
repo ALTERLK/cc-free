@@ -343,6 +343,47 @@ func keyTap(_ code: CGKeyCode, _ f: CGEventFlags) {
     post(u)
 }
 
+// An input method (Pinyin, Japanese, Korean ...) catches synthetic key events too and keeps them in its composition
+// buffer, so nothing reaches the app. Typing therefore runs on one of the user's own enabled ASCII keyboard layouts
+// (ABC, U.S. ...) for the moment and the user's input source is put back right after. Nothing is enabled or changed
+// in the user's settings: with no such layout enabled, the keys go through as they are.
+func tisString(_ src: TISInputSource, _ key: CFString) -> String? {
+    guard let p = TISGetInputSourceProperty(src, key) else { return nil }
+    return Unmanaged<CFString>.fromOpaque(p).takeUnretainedValue() as String
+}
+
+func tisBool(_ src: TISInputSource, _ key: CFString) -> Bool {
+    guard let p = TISGetInputSourceProperty(src, key) else { return false }
+    return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(p).takeUnretainedValue())
+}
+
+func plainLayout() -> TISInputSource? {
+    let want: [CFString: Any] = [kTISPropertyInputSourceType: kTISTypeKeyboardLayout as Any,
+                                 kTISPropertyInputSourceIsASCIICapable: true,
+                                 kTISPropertyInputSourceIsSelectCapable: true]
+    guard let list = TISCreateInputSourceList(want as CFDictionary, false)?.takeRetainedValue() as? [TISInputSource],
+          !list.isEmpty else { return nil }
+    if let pref = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+       let pid = tisString(pref, kTISPropertyInputSourceID),
+       let hit = list.first(where: { tisString($0, kTISPropertyInputSourceID) == pid }) {
+        return hit
+    }
+    return list.first
+}
+
+func withPlainKeyboard<T>(_ body: () -> T) -> T {
+    guard let cur = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return body() }
+    if tisString(cur, kTISPropertyInputSourceType) == (kTISTypeKeyboardLayout as String) && tisBool(cur, kTISPropertyInputSourceIsASCIICapable) {
+        return body()                                    // already a plain layout: nothing to switch
+    }
+    guard let plain = plainLayout(), TISSelectInputSource(plain) == noErr else { return body() }
+    usleep(120_000)                                      // the switch reaches the front app asynchronously
+    let out = body()
+    usleep(60_000)
+    TISSelectInputSource(cur)
+    return out
+}
+
 func typeText(_ s: String) {
     var chunk: [UniChar] = []
     func flush() {
@@ -489,11 +530,15 @@ func handle(_ r: [String: Any]) throws -> [String: Any] {
     case "perms":
         return ["accessibility": AXIsProcessTrusted(), "screen": CGPreflightScreenCaptureAccess()]
     case "ask_perms":
+        // ONE permission per ask ("accessibility" or "screen"): two macOS prompts at once and the user opens one,
+        // the other gets lost (found in the first real run). The caller asks for the next one once this one is on.
+        let which = r["which"] as? String ?? "accessibility"
         return onMain {
+            if which == "screen" {
+                return ["screen": CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()]
+            }
             let opt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            let ax = AXIsProcessTrustedWithOptions(opt)
-            let sc = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
-            return ["accessibility": ax, "screen": sc]
+            return ["accessibility": AXIsProcessTrustedWithOptions(opt)]
         }
     case "size":
         let b = mainBounds()
@@ -528,11 +573,17 @@ func handle(_ r: [String: Any]) throws -> [String: Any] {
         return ["ok": true]
     case "type":
         if (secureNow()["secure"] as? Bool) == true { throw Fail(msg: "PASSWORD:焦点在密码框里") }
-        typeText(r["text"] as? String ?? "")
+        let text = r["text"] as? String ?? ""
+        withPlainKeyboard { typeText(text) }
         return ["ok": true]
     case "key":
         guard let code = num(r["code"]) else { throw Fail(msg: "没有键码") }
-        keyTap(CGKeyCode(code), flags(r["mods"] as? [String] ?? []))
+        let mods = r["mods"] as? [String] ?? []
+        if mods.contains("cmd") || mods.contains("ctrl") {
+            keyTap(CGKeyCode(code), flags(mods))         // shortcuts pass input methods untouched
+        } else {
+            withPlainKeyboard { keyTap(CGKeyCode(code), flags(mods)) }
+        }
         return ["ok": true]
     case "secure":
         return secureNow()
