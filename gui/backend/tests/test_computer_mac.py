@@ -171,8 +171,12 @@ class Rules(unittest.TestCase):
         self.assertFalse(c.call("type", {"text": "你好 hello"}).get("isError"))
         self.assertFalse(c.call("key", {"keys": "return"}).get("isError"))
         self.assertFalse(c.call("key", {"keys": "cmd+s"}).get("isError"))
-        seq = [x["cmd"] for x in h.calls if x["cmd"] in ("type", "key") or x["cmd"].startswith("kb:")]
-        self.assertEqual(seq, ["kb:plain", "type", "kb:back", "kb:plain", "key", "kb:back", "key"])
+        seq = [x["cmd"] + (":%d" % x["code"] if x["cmd"] == "key" else "") for x in h.calls
+               if x["cmd"] in ("type", "key") or x["cmd"].startswith("kb:")]
+        # text: an Option tap first (a fresh text field drops Unicode key events until one real key went in)
+        self.assertEqual(seq, ["kb:plain", "key:58", "type", "kb:back", "kb:plain", "key:36", "kb:back", "key:1"])
+        tap = [x for x in h.calls if x["cmd"] == "key"][0]
+        self.assertEqual(tap["mods"], [], "a bare Option tap: no shortcut")
         # without a keyboard (tests, other desktops) the keys simply go in
         c2, h2 = comp()
         c2.call("request_access", {"apps": ["textedit"], "reason": "x"})

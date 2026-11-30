@@ -480,8 +480,16 @@ class MacDesktop:
     def scroll(self, x, y, dx, dy):
         self.h.call("scroll", x=x, y=y, dx=dx, dy=dy)
 
+    OPTION = 58                  # kVK_Option: a tap types nothing and switches nothing (not a 听写 shortcut either)
+
     def type_text(self, text):
+        """Text goes in as Unicode key events. An app's fresh text field drops those until it has had one real key
+        event (found on the real Mac: a new TextEdit document stayed empty while 'type' reported success; after any
+        key went in, all text did) - so an Option tap goes first. Not Shift (switches 拼音's 中/英), not Control
+        (「按两下 Control」 may start 听写)."""
         with self._plain_keys():
+            self.h.call("key", code=self.OPTION, mods=[])
+            time.sleep(0.05)
             self.h.call("type", text=text)
 
     def key_code(self, code, mods):
