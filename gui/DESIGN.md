@@ -1130,6 +1130,8 @@ esults\g10_deepseek.json`）
   - `server.Pages` 记录还开着的页面（3 分钟没动静的也算关了），后端每秒写一次 `gui/state/pages.json`；
   - 启动器看到最后一个页面也走了，就停掉后端，再停掉它自己起的那个浏览器：只停那一个，也就是它起的进程，或者占着 cc-free 自己配置文件夹 `SingletonLock` 的那个进程。
 - 双击 `start-gui.command` 启动。它在后台起启动器之后就退出，终端窗口可以直接关。消息框用 `osascript`；单实例锁用 `flock`。
+- `make-mac-app.sh` 生成 `cc-free.app`（不进 git；加 `--install` 会复制一份到 `~/Applications`）。它是一个临时签名的小壳子：`LSUIElement`，不占程序坞；里面是一段 sh 脚本，作用和 `start-gui.command` 一样，但不开终端窗口。cc-free 文件夹的路径在生成时写进脚本；如果 .app 就放在 cc-free 文件夹里，优先用它所在的文件夹。应用拿到的 PATH 很少，所以脚本会自己补上 Homebrew 的路径，并挑第一个 3.10 以上的 Python（系统自带的 `/usr/bin/python3` 是 3.9）。出错时用 `osascript` 弹窗提示。
+- 图标：`gui/web/icon.icns` 由 `gui/tools/make_mac_icon.swift` 画（`swift gui/tools/make_mac_icon.swift`），和 Windows 的 `icon.ico` 是同一个标志、同一套几何。按 macOS 图标网格画：1024 画布、824 圆角方块、淡阴影。每个尺寸都从矢量重画，不是从大图缩小。
 - 清理配置文件夹（`housekeeping`）在 macOS 上看 `SingletonLock` 判断浏览器还在不在用；你自己浏览器的数据目录（`~/Library/Application Support/Google/Chrome`、`Microsoft Edge` 等）一律拒绝碰。
 
 **权限策略**（`policy.py`）

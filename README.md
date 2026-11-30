@@ -179,7 +179,7 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
 
 | | Windows | macOS |
 |---|---|---|
-| 启动界面 | `start-gui.bat` | 双击 `start-gui.command` |
+| 启动界面 | `start-gui.bat` | 双击 `cc-free.app`（先运行一次 `./make-mac-app.sh --install` 生成，带 cc-free 图标，会装进 `~/Applications`，可以拖到程序坞）；或者双击 `start-gui.command` |
 | 只用终端 | `gateway\start-gateway.bat` + `cc-free.bat` | `gateway/start-gateway.sh` + `./cc-free.sh` |
 | 升级引擎 | `upgrade-engine.bat` | `./upgrade-engine.sh` |
 | 窗口 | Edge 应用模式，配置在 `gui\edge-profile` | Chrome（没有就 Edge / Chromium）应用模式，配置在 `gui/browser-profile`；都没有就用默认浏览器打开 |
