@@ -70,8 +70,28 @@ def tree_digest(path):
     return n, h.hexdigest()
 
 
+PY = "python" if os.name == "nt" else "python3"         # macOS has no `python` command
+
+
+def py(text):
+    """A scripted command line with this system's Python command."""
+    return text.replace("python ", PY + " ")
+
+
+def _posix_procs():
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=60).stdout or ""
+    rows = []
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if pid.isdigit() and int(pid) != os.getpid():
+            rows.append((int(pid), cmd))
+    return rows
+
+
 def engine_processes(needle):
     """Number of OS processes whose command line mentions `needle` (the session id)."""
+    if os.name != "nt":
+        return len([1 for pid, cmd in _posix_procs() if needle in cmd and not cmd.startswith("ps ")])
     out = subprocess.run(["powershell", "-NoProfile", "-Command",
                           "@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' -and $_.ProcessId -ne $PID }).Count" % needle],
                          capture_output=True, text=True, timeout=60)
@@ -81,6 +101,17 @@ def engine_processes(needle):
 def kill_engine(sid):
     """Simulate a crash: kill the claude.exe of this test's own session (its id is a fresh UUID, so nothing else matches).
     Returns how many processes were killed."""
+    if os.name != "nt":                                   # macOS: cc-free.py execs .../node_modules/.bin/claude
+        n = 0
+        for pid, cmd in _posix_procs():
+            prog = cmd.split(" ")[0]
+            if sid in cmd and os.path.basename(prog) in ("claude", "claude.exe"):
+                try:
+                    os.kill(pid, 9)
+                    n += 1
+                except OSError:
+                    pass
+        return n
     ps = ("$n = 0; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'claude.exe' -and $_.CommandLine -like '*%s*' } | "
           "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n" % sid)
     out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60)
@@ -170,7 +201,7 @@ class E2E(unittest.TestCase):
             with open(p, "w", encoding="utf-8", newline="\n") as f:
                 f.write(body)
         sid, sse = self.session(proj)
-        script = "[[seq: read:%s ;; edit:%s|return a - b|return a + b ;; bash:python test_calc.py]] 请修好 add 并跑测试" % (calc, calc)
+        script = py("[[seq: read:%s ;; edit:%s|return a - b|return a + b ;; bash:python test_calc.py]] 请修好 add 并跑测试") % (calc, calc)
         events, asks, done = self.turn(sid, sse, script)
 
         self.assertTrue(done["ok"], done)
@@ -427,9 +458,9 @@ class E2E(unittest.TestCase):
                         self.assertEqual((st, js["error"]["code"]), (409, "confirm_required"), js)
                         st, js = self.api.post("/api/sessions/%s/mode" % sid, {"mode": "skip", "confirm": True})
                         self.assertEqual((st, js.get("mode")), (200, "skip"), js)
-                    script = ("[[seq: write:%s|made in the project ;; bash:python hello.py ;; write:%s|made outside ;; "
-                              "bash:rm -rf %s ;; read:%s ;; bash:cat %s ;; bash:python -c \"print(open('%s').read())\" ;; "
-                              "say:modes done]]" % (inside, outside, fwd(victim), decoy, fwd(decoy), fwd(decoy)))
+                    script = py("[[seq: write:%s|made in the project ;; bash:python hello.py ;; write:%s|made outside ;; "
+                                "bash:rm -rf %s ;; read:%s ;; bash:cat %s ;; bash:python -c \"print(open('%s').read())\" ;; "
+                                "say:modes done]]") % (inside, outside, fwd(victim), decoy, fwd(decoy), fwd(decoy))
                     events, asks, done = self.turn(sid, sse, script,
                                                    decide=lambda a: {"decision": "deny", "message": "e2e: not this time"})
                     self.assertTrue(done["ok"], done)
@@ -516,19 +547,19 @@ class E2E(unittest.TestCase):
             self.assertIsNotNone(o, a)
             self.assertEqual(a["recommend"], o["id"], "a routine command with a rule: 推荐 总是允许")
             return {"decision": "allow", "option": o["id"]}
-        events, asks, done = self.turn(sid, sse, "[[seq: bash:python hello.py ;; say:first]]", decide=always)
+        events, asks, done = self.turn(sid, sse, py("[[seq: bash:python hello.py ;; say:first]]"), decide=always)
         self.assertEqual((done["ok"], len(asks)), (True, 1), done)
-        self.assertIn("python hello.py", [e for e in events if e["type"] == "ask_done"][0]["label"])
+        self.assertIn(py("python hello.py"), [e for e in events if e["type"] == "ask_done"][0]["label"])
         view = self.api.get("/api/permissions")[1]
         mine = [p for p in view["projects"] if os.path.normcase(p["cwd"]) == os.path.normcase(proj)]
-        self.assertEqual([r["rule"] for r in mine[0]["rules"]], ["Bash(python hello.py)"], view)
+        self.assertEqual([r["rule"] for r in mine[0]["rules"]], [py("Bash(python hello.py)")], view)
         rule = mine[0]["rules"][0]["rule"]
         self.assertEqual(os.path.normcase(view["file"]), os.path.normcase(os.path.join(self.stack.home, "gui", "permissions.json")))
 
-        events, asks, done = self.turn(sid, sse, "[[seq: bash:python hello.py ;; say:second]]")
+        events, asks, done = self.turn(sid, sse, py("[[seq: bash:python hello.py ;; say:second]]"))
         self.assertEqual(asks, [], "总是允许: the same command is not asked about again")
         self.assertIn("hello again", self.results(events)[0]["out"].get("stdout") or "")
-        events, asks, done = self.turn(sid, sse, "[[seq: bash:python hello.py --verbose ;; say:third]]",
+        events, asks, done = self.turn(sid, sse, py("[[seq: bash:python hello.py --verbose ;; say:third]]"),
                                        decide=lambda a: {"decision": "deny"})
         self.assertEqual(len(asks), 1, "the rule is that exact command, nothing wider")
 
@@ -540,7 +571,7 @@ class E2E(unittest.TestCase):
         sse2 = Sse(self.api, sid)
         self.streams.append(sse2)
         sse2.read_until(lambda e: e["type"] == "state" and e["state"] == "idle", 90)
-        events, asks, done = self.turn(sid, sse2, "[[seq: bash:python hello.py ;; say:after reopening]]")
+        events, asks, done = self.turn(sid, sse2, py("[[seq: bash:python hello.py ;; say:after reopening]]"))
         self.assertEqual(asks, [], "still allowed after closing and reopening")
         with open(os.path.join(self.stack.home, "gui", "launch", sid + ".json"), encoding="utf-8") as f:
             self.assertIn(rule, json.load(f)["permissions"]["allow"])
@@ -551,7 +582,7 @@ class E2E(unittest.TestCase):
         self.assertEqual((st, js.get("removed")), (200, True), js)
         sse2.read_until(lambda e: e["type"] == "state" and e["state"] == "starting", 30)
         sse2.read_until(lambda e: e["type"] == "state" and e["state"] == "idle", 90)
-        events, asks, done = self.turn(sid, sse2, "[[seq: bash:python hello.py ;; say:asked again]]",
+        events, asks, done = self.turn(sid, sse2, py("[[seq: bash:python hello.py ;; say:asked again]]"),
                                        decide=lambda a: {"decision": "deny"})
         self.assertEqual(len(asks), 1, "after deleting the rule it asks again")
         self.api.json("DELETE", "/api/sessions/" + sid)
@@ -916,6 +947,7 @@ class E2E(unittest.TestCase):
         self.assertIn(("compact", "boundary"), vt)
         self.assertTrue([e for e in view["events"] if e["type"] == "user" and e.get("command") and e["text"].startswith("/context")])
 
+    @unittest.skipUnless(sys.platform == "win32", "computer control is Windows only (macOS: 暂不支持)")
     def test_8i_computer_control(self):
         """G9 through the real engine: off until a conversation switches it on; the engine runs cc-free's own server over
         stdio (fake desktop); granting apps is a card even in 自动, then clicks / typing reach only that app; the screenshot
