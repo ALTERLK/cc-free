@@ -403,7 +403,11 @@ class Flow(unittest.TestCase):
         self.assertEqual(p.wait(60), 1)
         self.assertIn("窗口没有打开", p.stderr.read())
         self.assertFalse(os.path.exists(self.state_file), "the backend was stopped")
-        self.assertIn("no window came up; backend stopped cleanly", read(os.path.join(self.state, "launcher.log")))
+        log = read(os.path.join(self.state, "launcher.log"))
+        self.assertIn("no window came up; backend stopped cleanly", log)
+        if os.name != "nt":
+            self.assertIn("opening the window once more", log, "macOS: one more window before giving up")
+            self.assertIn("requests to the backend: 0", log)
 
 
 if __name__ == "__main__":

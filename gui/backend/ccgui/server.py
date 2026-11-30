@@ -129,6 +129,13 @@ class Pages:
         self.lock = threading.Lock()
         self.seen = {}                  # page id -> last request (epoch s)
         self.ever = False
+        self.hits = 0                   # every request (pages, scripts, API): did a browser reach us at all?
+        self.denied = 0                 # API requests turned away for want of the session cookie
+
+    def hit(self, denied=False):
+        with self.lock:
+            self.hits += 1
+            self.denied += 1 if denied else 0
 
     def touch(self, pid):
         if isinstance(pid, str) and PAGE_ID.match(pid):
@@ -149,7 +156,7 @@ class Pages:
             return len(self.seen)
 
     def status(self):
-        return {"live": self.live(), "ever": self.ever, "t": self.clock()}
+        return {"live": self.live(), "ever": self.ever, "t": self.clock(), "hits": self.hits, "denied": self.denied}
 
 
 class App:
@@ -325,9 +332,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             path = self.path.split("?", 1)[0]
             if not path.startswith("/api/"):
+                self.app.pages.hit()
                 return self._static(method)
             if not self._cookie_ok():
+                self.app.pages.hit(denied=True)
                 return self._error(401, "unauthorized", "请从启动器打开本页（缺少有效的会话 cookie）")
+            self.app.pages.hit()
             self.app.pages.touch(self.headers.get(PAGE_HEADER))
             for m, pat, name in ROUTES:
                 mt = re.match(pat, path)
