@@ -151,6 +151,39 @@ class Rules(unittest.TestCase):
         self.assertIn("急停", text(c.call("key", {"keys": "control+option+q"})))
         self.assertTrue(c.call("key", {"keys": "ctrl+s+x"}).get("isError"))
 
+    def test_typing_runs_on_a_plain_layout_but_shortcuts_do_not(self):
+        """Pinyin & co. swallow synthetic keys: text and plain keys go in on an ASCII layout of the app in front,
+        switched from the Python side (the helper app would only switch its own source); cmd / ctrl shortcuts pass."""
+        h = D.FakeMacHelper(json.loads(json.dumps(SPEC)))
+
+        class Kb:
+            import contextlib
+
+            @contextlib.contextmanager
+            def plain(self):
+                h.calls.append({"cmd": "kb:plain"})
+                try:
+                    yield
+                finally:
+                    h.calls.append({"cmd": "kb:back"})
+        c = M.MacComputer(D.MacDesktop(h, keyboard=Kb()), settle=0.0)
+        c.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        self.assertFalse(c.call("type", {"text": "你好 hello"}).get("isError"))
+        self.assertFalse(c.call("key", {"keys": "return"}).get("isError"))
+        self.assertFalse(c.call("key", {"keys": "cmd+s"}).get("isError"))
+        seq = [x["cmd"] for x in h.calls if x["cmd"] in ("type", "key") or x["cmd"].startswith("kb:")]
+        self.assertEqual(seq, ["kb:plain", "type", "kb:back", "kb:plain", "key", "kb:back", "key"])
+        # without a keyboard (tests, other desktops) the keys simply go in
+        c2, h2 = comp()
+        c2.call("request_access", {"apps": ["textedit"], "reason": "x"})
+        self.assertFalse(c2.call("type", {"text": "x"}).get("isError"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS only")
+    def test_input_sources_read_on_this_mac(self):
+        kb = D.InputSources()                    # reads only: switching would change the user's keyboard
+        self.assertTrue(kb.ok)
+        self.assertTrue(kb.current_id())
+
     def test_a_secret_window_in_front_only_allows_a_new_document(self):
         spec = json.loads(json.dumps(SPEC))
         for w in spec["windows"]:
