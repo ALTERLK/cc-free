@@ -1,6 +1,12 @@
 # cc-free
 
-一个仿 Claude 桌面应用的图形界面，背后跑的是**原版 Claude Code 引擎**（Windows 上固定 2.1.328，Mac 上实测 2.1.332），模型换成你自己的 OpenAI 兼容服务商（deepseek、GLM、Qwen 等）。
+**在一个单独的窗口里使用 Claude Code，自己选择模型服务。**
+
+cc-free 给 Windows 和 macOS 提供独立的图形界面。它通过本地网关连接你配置的 OpenAI 兼容接口，支持按模型名选择服务商。日常使用的 `~/.claude` 配置与这个窗口分开保存。
+
+[下载对应系统的安装包](https://github.com/ALTERLK/cc-free/releases/latest) · [Windows 使用说明](docs/windows.md) · [macOS 使用说明](docs/macos.md)
+
+这是独立开发的界面。需要另行安装 Claude Code 引擎，并准备自己的模型服务。Windows 版固定使用 2.1.328，macOS 版实测使用 2.1.332。模型调用的费用由你选择的服务商决定。
 
 ```
 浏览器窗口 (Edge / Chrome 应用模式)  ──►  GUI 后端 (Python)  ──►  Claude Code 引擎  ──►  本地网关 127.0.0.1:4010  ──►  你的服务商
