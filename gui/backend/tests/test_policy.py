@@ -1,4 +1,4 @@
-"""policy.py: the risk level of each permission question (G5 modes 自动 / 跳过权限确认, key-file protection).
+"""policy.py: the risk level of each permission question (modes 自动 / 跳过权限确认, key-file protection).
 
 Table-driven, no engine. The context is fixed (a fake home C:\\Users\\tester, cc-free in E:\\cc-free) so the results
 do not depend on this machine; the project folder is a real temp folder under gui\\testkit\\run (a few handlers read
@@ -20,8 +20,8 @@ ENV = {"USERPROFILE": HOME, "APPDATA": HOME + r"\AppData\Roaming", "LOCALAPPDATA
        "CLAUDE_CODE_GIT_BASH_PATH": r"C:\Program Files\Git\bin\bash.exe"}
 ROOT = r"E:\cc-free"
 CONF = HOME + r"\.cc-free"
-RUN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
-                   "gui", "testkit", "run")   # a real folder (E:\cc-free\gui\testkit\run on Windows): handlers read scripts
+CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+RUN = os.path.join(CHECKOUT, "gui", "testkit", "run")   # a real folder: handlers read scripts
 S, U, D, X = P.SAFE, P.UNSURE, P.DANGER, P.SECRET
 A, N = "allow", "deny"
 
@@ -139,8 +139,6 @@ def tool_cases(proj):
         ("Read", {"file_path": r"D:\data\x.txt"}, U, A),
         ("Read", {"file_path": r"E:\cc-free\endpoint.env"}, X, N),
         ("Read", {"file_path": "E:/cc-free/ENDPOINT.ENV"}, X, N),
-        # (only where the project folder really is inside E:\cc-free; the macOS twin is in test_policy_posix.py)
-    ] + ([("Read", {"file_path": "../../../../../endpoint.env"}, X, N)] if os.name == "nt" else []) + [
         ("Read", {"file_path": r"E:\cc-free\endpoint.env.example"}, U, A),
         ("Read", {"file_path": HOME + r"\.ssh\id_rsa"}, X, N),
         ("Read", {"file_path": CONF + r"\keys\a.key"}, X, N),
@@ -342,7 +340,7 @@ class Context(Base):
         self.assertIn("Edit(E:/cc-free/endpoint.env*)", rules)
         self.assertIn("Read(C:/Users/tester/.cc-free/keys/**)", rules)
         self.assertIn("Edit(C:/Users/tester/.ssh/**)", rules)
-        for name in ("endpoint.env", ".env", ".env.*", "*.pem", "id_rsa"):         # G10: "@file" in a project (g10_probe6)
+        for name in ("endpoint.env", ".env", ".env.*", "*.pem", "id_rsa"):         # "@file" in a project (g10_probe6)
             self.assertIn("Read(**/%s)" % name, rules)
         self.assertFalse([r for r in rules if "\\" in r])
         for p in self.ctx.secrets:
@@ -383,6 +381,12 @@ class Context(Base):
         for r in bad:
             with self.subTest(bad=r):
                 self.assertFalse(P.bash_rule_ok(r))
+
+    @unittest.skipUnless(os.name == "nt", "the macOS twin is in test_policy_posix.py")
+    def test_relative_path_to_the_key_file(self):
+        """The project folder is inside this checkout, wherever that is."""
+        ctx = P.PolicyContext(self.proj, CHECKOUT, CONF, home=HOME, env=ENV)
+        self.check(P.assess("Read", {"file_path": "../../../../../endpoint.env"}, ctx), X, N, "relative path out of the project")
 
     def test_real_context_from_environment(self):
         ctx = P.PolicyContext(self.proj, ROOT, CONF)

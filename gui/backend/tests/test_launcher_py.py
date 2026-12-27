@@ -114,8 +114,17 @@ class Refusals(unittest.TestCase):
             self.refused("CC_FREE_ENV must point inside", env={"CC_FREE_ENV": os.path.join(outside, "x.env")})
             self.refused("CC_FREE_HOME must point inside", env={"CC_FREE_HOME": outside})
             self.refused("CC_FREE_HOME must point inside", env={"CC_FREE_HOME": self.r.root})      # the root itself
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def test_home_not_through_a_link_out_of_the_root(self):
+        outside = tempfile.mkdtemp()
+        try:
             link = os.path.join(self.r.root, "escape")
-            os.symlink(outside, link)                                                           # a link out of the root
+            try:
+                os.symlink(outside, link)
+            except OSError:
+                self.skipTest("Windows needs Developer Mode or administrator rights to create symlinks")
             self.refused("CC_FREE_HOME must point inside", env={"CC_FREE_HOME": os.path.join(link, "h")})
         finally:
             shutil.rmtree(outside, ignore_errors=True)
