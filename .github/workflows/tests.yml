@@ -1,0 +1,31 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Pillow for the computer-control tests
+        run: python -m pip install pillow
+      # The end-to-end tests need the Claude Code engine, so they only run locally.
+      - name: Backend
+        run: python -I -X utf8 gui/backend/tests/run_tests.py
+      - name: Gateway
+        working-directory: gui/testkit
+        run: python -X utf8 -m unittest test_gateway_providers test_gateway_prompt test_gateway_routing test_gateway_think
