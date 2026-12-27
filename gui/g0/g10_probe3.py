@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe3.py - G10 probe 3 (offline, zero cost): how local slash commands and /compact are written to the
+"""g10_probe3.py - probe 3 (offline, zero cost): how local slash commands and /compact are written to the
 transcript, and how their stream events look (isReplay? isMeta? isCompactSummary?), for history.py and translate.py.
 Results: g0\\results\\g10_probe3.json"""
 import json

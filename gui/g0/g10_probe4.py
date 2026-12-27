@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe4.py - G10 probe 4 (offline, zero cost): what does --autocompact <n> change in get_context_usage
+"""g10_probe4.py - probe 4 (offline, zero cost): what does --autocompact <n> change in get_context_usage
 (maxTokens? autoCompactThreshold?). Results: g0\\results\\g10_probe4.json"""
 import json
 import os

@@ -6,10 +6,10 @@ No third-party packages on purpose: this process holds your real API keys.
 
   * listens on 127.0.0.1 only, requires the local token (AUTH_TOKEN in endpoint.env) on every request
   * routes by the model name the engine sends (= a profile id in profiles.json) to that profile's provider and model
-  * keys: endpoint.env (the original upstreams) or one file per provider in the keys folder (G7: typed into cc-free's
+  * keys: endpoint.env (the original upstreams) or one file per provider in the keys folder (typed into cc-free's
     Settings, which only ever WRITES them); a key is only ever sent to its own provider's URL
   * profiles.json and key files are re-read when they change: no restart needed
-  * a turn with NEW images goes to the vision model when the profile's own model can not see (G7); old images become text
+  * a turn with NEW images goes to the vision model when the profile's own model can not see; old images become text
   * the engine's effort level (output_config.effort) becomes the provider's own parameter (e.g. reasoning_effort)
   * reasoning text from the provider becomes thinking blocks (shown by the GUI); thinking sent back is dropped
   * text streams live; tool calls are assembled upstream and emitted whole (robust against interleaved fragments)
@@ -51,8 +51,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 KEY_RE = re.compile(r"^[\x21-\x7e]{8,512}$")
 THINK_SIG = "cc-free-gateway"            # signature of the thinking blocks we make (from reasoning_content) ...
-THINK_SIG_R = THINK_SIG + ":reasoning"   # ... or from "reasoning" (OpenRouter style): sent back in the same field (DESIGN 9s)
-# What a model family takes when its profile does not say (DESIGN 9s, measured in PROTOCOL.md 25). The backend keeps the
+THINK_SIG_R = THINK_SIG + ":reasoning"   # ... or from "reasoning" (OpenRouter style): sent back in the same field
+# What a model family takes when its profile does not say (measured in PROTOCOL.md 25). The backend keeps the
 # same table (gui\backend\ccgui\profiles.py FAMILIES; a test compares them).
 #   effort / effort_map: the levels it takes and how the engine's other levels map onto them
 #   thinking_off: merged into the body when the engine asks for no thinking (the effort menu's "不思考")
@@ -115,7 +115,7 @@ def scrub(text, *keys):
 # endpoint.env:  OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL      the "default" upstream (the original setup)
 #                UPSTREAM_<NAME>_BASE_URL / _API_KEY / _MODEL          further upstreams (NAME = A-Z, 0-9, _)
 # profiles.json (no secrets):
-#   "providers": {id: {"name", "base_url"}}   more providers (G7); the key is the file <keys dir>\<id>.key
+#   "providers": {id: {"name", "base_url"}}   more providers; the key is the file <keys dir>\<id>.key
 #   "profiles":  {id: {"upstream": provider id, "model", "vision", "effort": [levels], "effort_param", "max_output", ...}}
 #   "vision":    the profile that looks at new images for profiles that can not
 # The engine is started with the profile id as its model name, so every request says which profile it belongs to.
@@ -302,7 +302,7 @@ def maybe_reload_profiles():
 
 
 def resolve(model):
-    """model name sent by the engine -> (profile id, profile, upstream) or None (unknown: refuse, never guess)."""
+    """Model name sent by the engine -> (profile id, profile, upstream) or None (unknown: refuse, never guess)."""
     maybe_reload_profiles()
     if not PROFILES:                                     # legacy mode: one upstream, any model name maps to it
         up = ENV_UPSTREAMS.get("default")
@@ -607,7 +607,7 @@ def convert_request(a, upstream_model, can_see=False, vision_missing=False, max_
 
 def real_model_name(body, asked, umodel):
     """The engine tells the model "You are powered by the model <profile id>." (it only knows the profile, e.g. "normal"):
-    name the real model instead (DESIGN 9s). Only the engine's own environment text is touched, once."""
+    name the real model instead. Only the engine's own environment text is touched, once."""
     if not asked or asked == umodel:
         return
     old, new = "You are powered by the model %s." % asked, "You are powered by the model %s." % umodel
@@ -709,7 +709,7 @@ NATIVE_KEYS = ("model", "messages", "system", "max_tokens", "stop_sequences", "s
 
 
 def native_body(a, prof, umodel):
-    """The engine's request for a provider that speaks Anthropic's format (DESIGN 9s 1d): passed on nearly as it is.
+    """The engine's request for a provider that speaks Anthropic's format: passed on nearly as it is.
     Changes: the model name; only the fields such providers take (NATIVE_KEYS: the engine's context_management etc. are
     left out); the system prompt tidied like on the other path (one string); the engine's role "system" messages become
     <system-reminder> text in a user message; our own thinking blocks (made from another provider's reasoning, signature
@@ -880,7 +880,7 @@ def admin_complete(a):
     """/_cc/complete: one small, non-streamed completion for cc-free's own helpers (the memory helper, gui\\backend\\ccgui\\
     memory.py; the auto-mode judge, autojudge.py) - {profile, system, user, max_tokens?, json?, thinking?} ->
     {ok, text, usage:{in,out}} or {ok:false, status, error}. thinking: false turns the model's thinking off where its family
-    can (DESIGN 9t: a yes / no should not wait for a long think). A provider on the Anthropic protocol gets /messages.
+    can (a yes / no should not wait for a long think). A provider on the Anthropic protocol gets /messages.
     No engine prompt, no tools. The texts are never logged; the log line has the token counts only."""
     t0 = time.time()
     maybe_reload_profiles()
@@ -949,7 +949,7 @@ def admin_complete(a):
 
 
 def admin_probe(a):
-    """/_cc/probe (only with --probe; DESIGN 9s phase 0b): one raw request to a provider, to learn what it does with
+    """/_cc/probe (only with --probe): one raw request to a provider, to learn what it does with
     reasoning, thinking switches and tool rounds. {profile, kind: "chat"|"messages", body, auth?: "bearer"|"x-api-key"}
     -> {status, error, facts}. The body goes out as given (the model name is filled in); what comes back is a summary
     (no key, no full texts): which fields the answer has, lengths, usage, the error text."""
@@ -1223,7 +1223,7 @@ class Handler(BaseHTTPRequestHandler):
             stats["status"], pid, extra, stream, time.time() - t0, len(body["messages"]), len(body.get("tools", [])),
             stats["tools"], stats["badjson"], stats["in"], stats["out"]))
 
-    # ---- DESIGN 9s 1d: a provider that speaks Anthropic's own format (DeepSeek's https://api.deepseek.com/anthropic)
+    # ---- a provider that speaks Anthropic's own format (DeepSeek's https://api.deepseek.com/anthropic)
     def native(self, a, pid, prof, up, umodel, stream, out_model, t0):
         body = native_body(a, prof, umodel)
         hdr = {"content-type": "application/json", "x-api-key": up["key"], "anthropic-version": "2023-06-01",

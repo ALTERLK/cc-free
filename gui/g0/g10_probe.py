@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""g10_probe.py - G10 probe (offline, zero cost): slash commands, @ files, context usage, compaction, renaming in the
+"""g10_probe.py - probe (offline, zero cost): slash commands, @ files, context usage, compaction, renaming in the
 real Claude Code 2.1.328 engine. Real engine (cc-free.bat) + real gateway + fake upstream (testkit). No key, no network.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g10_probe.py
+    python -I -X utf8 gui\\g0\\g10_probe.py
 
 Q44 the command lists: initialize.commands vs system/init.slash_commands (names, descriptions, argument hints).
 Q45 a user message that is a slash command (/context, /cost, /help, /compact, /clear, /rename, /model, /init, /review,

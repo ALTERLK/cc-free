@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""cc-free desktop launcher (G4): the GUI in its own window. Standard library only.
+"""cc-free desktop launcher: the GUI in its own window. Standard library only.
 
-    pythonw -I -X utf8 E:\\cc-free\\gui\\launcher.py        (start-gui.bat and the desktop shortcut do exactly this)
+    pythonw -I -X utf8 gui\\launcher.py        (start-gui.bat and the desktop shortcut do exactly this)
 
 1. If another launcher is already looking after a running backend, open one more window on it and end.
 2. Otherwise start the backend without a console (gui\\backend\\run.py --stop-file ... --state-file ...). The launch token is
@@ -11,7 +11,7 @@
    cookies and its history are never used or touched: a different profile folder is a separate browser process. EDGE_FLAGS
    also keep that profile from being signed in to your Microsoft account, from syncing, from running extensions and from
    downloading browser components; housekeeping.tidy_edge_profile tidies it before a window opens and after the last one
-   closed (gui\\DESIGN.md, "cc-free 在哪里写文件").
+   closed (docs\\architecture.md).
 4. Wait until every cc-free window is closed (the browser holds <profile>\\lockfile open while it runs), then create the stop
    file: the backend shuts down cleanly and takes every engine, and the gateway it started, with it. If the backend ends
    first ("退出 cc-free" in Settings), the launcher simply ends too.
@@ -54,7 +54,7 @@ LINUX_BROWSERS = ("google-chrome", "google-chrome-stable", "microsoft-edge", "ch
 DEFAULT_BROWSER = "default"   # --browser default: no app window, the system's default browser opens the page
 EDGE_FLAGS = (
     "--no-first-run", "--no-default-browser-check", "--window-size=1280,860",
-    # Measured 2026-11-21 on throw-away profiles with Edge 153 (DESIGN.md): without these, Edge signs a new profile in to
+    # Measured 2026-11-21 on throw-away profiles with Edge 153: without these, Edge signs a new profile in to
     # the Windows user's Microsoft account (msImplicitSignin), syncs that account's extensions, passwords and history into
     # it, runs those extensions on cc-free's page and downloads 300+ MB of components it never needs.
     "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-background-networking",

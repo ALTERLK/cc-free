@@ -1,4 +1,4 @@
-"""The HTTP side of G3: /api/history (list, search, view, export, delete, clear), resume through /api/sessions, /api/settings."""
+"""The HTTP side of /api/history (list, search, view, export, delete, clear), resume through /api/sessions, /api/settings."""
 import json
 import os
 import time
@@ -6,7 +6,7 @@ import unittest
 import urllib.parse
 import uuid
 
-from support import ServerEnv, is_, until
+from support import ServerEnv, is_
 from transcripts import Transcript, simple
 
 

@@ -1,4 +1,4 @@
-"""G10+: file previews (preview.py): the conversions, which files may be served, the files a turn made, the API."""
+"""File previews (preview.py): the conversions, which files may be served, the files a turn made, the API."""
 import os
 import shutil
 import sys

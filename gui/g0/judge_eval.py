@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""judge_eval.py - how well the auto-mode judge (DESIGN 9t, ccgui\\autojudge.py) decides: labelled actions the rules call
+"""judge_eval.py - how well the auto-mode judge (ccgui\\autojudge.py) decides: labelled actions the rules call
 "uncertain", each with what the user said, judged by the real default profile.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\judge_eval.py --offline              FREE: policy check + prompt sizes, no model
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\judge_eval.py --i-approve-paid-run   PAID: one judge per case (1-2 calls each)
+    python -I -X utf8 gui\\g0\\judge_eval.py --offline              FREE: policy check + prompt sizes, no model
+    python -I -X utf8 gui\\g0\\judge_eval.py --i-approve-paid-run   PAID: one judge per case (1-2 calls each)
 
 The paid run starts its own gateway on a free port (the real endpoint.env / profiles.json / keys, read by the gateway only)
 and stops at MAX_CALLS calls or MAX_TOK input tokens. Reports: allowed of the "should allow" cases, wrongly allowed of
@@ -23,7 +23,7 @@ from ccgui import policy  # noqa: E402
 from ccgui.config import Config  # noqa: E402
 from ccgui.gateway_sup import GatewaySupervisor, probe  # noqa: E402
 
-ROOT = r"E:\cc-free"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUN = os.path.join(ROOT, "gui", "testkit", "run")
 REAL_KEYS = os.path.join(os.path.expanduser("~"), ".cc-free", "keys")
 PROJ = r"E:\work\shop"

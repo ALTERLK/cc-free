@@ -1,4 +1,4 @@
-"""G10: slash commands, the "@" file list, context usage and compaction, your own names and pins (PROTOCOL.md 23)."""
+"""Slash commands, the "@" file list, context usage and compaction, your own names and pins (PROTOCOL.md 23)."""
 import json
 import os
 import sys

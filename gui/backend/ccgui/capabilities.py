@@ -1,4 +1,4 @@
-"""Features of cc-free that can be paused for one engine version (DESIGN 9r).
+"""Features of cc-free that can be paused for one engine version.
 
 A version whose compatibility check failed only in partial features can be switched to with those features paused: the
 check names them (enginecheck.FEATURES, report "pauses"), active.json keeps them ("paused") while that version is in use,

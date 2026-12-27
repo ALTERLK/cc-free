@@ -1,4 +1,4 @@
-"""Housekeeping (2026-11-21 plan, step 0): cc-free cleans up after itself - only inside folders that are its own.
+"""Housekeeping: cc-free cleans up after itself - only inside folders that are its own.
 
 Everything here is best-effort: a file that another process still holds open is skipped (never waited for), errors are
 counted, never raised, and nothing ever follows a link or junction out of the folder it was given.
@@ -262,7 +262,7 @@ KEEP_DEFAULT = _names(
 _PROFILE_SIGNS = _names("Local State", "Default", "lockfile", "Last Version", "CrashpadMetrics-active.pma",
                         PROFILE_MARKER, METRICS_DIR_BLOCK, METRICS_SPARE_BLOCK)
 _PLACEHOLDER_TEXT = ("cc-free: this placeholder keeps Edge from writing usage-statistics files (*.pma) into the cc-free "
-                     "window's profile. cc-free puts it back if it goes. See E:\\cc-free\\gui\\DESIGN.md.\n")
+                     "window's profile. cc-free puts it back if it goes. See docs\\architecture.md in the cc-free folder.\n")
 
 
 def _kept(name, keep):
@@ -371,7 +371,7 @@ def _write_marker(profile):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump({"format": PROFILE_FORMAT, "about": "cc-free's own Edge profile for its window (gui\\launcher.py). "
-                   "cc-free tidies it before and after every use; see gui\\DESIGN.md."}, fh)
+                   "cc-free tidies it before and after every use; see docs\\architecture.md."}, fh)
     os.replace(tmp, path)
 
 

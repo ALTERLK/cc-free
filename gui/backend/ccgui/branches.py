@@ -1,4 +1,4 @@
-"""G6: versions of a conversation (edit, retry, switch, 回到这里) and forks, done with the engine's own mechanisms
+"""Versions of a conversation (edit, retry, switch, 回到这里) and forks, done with the engine's own mechanisms
 (PROTOCOL.md section 18).
 
 - Every version of a conversation lives in ONE transcript: its rows form a tree (uuid / parentUuid). On --resume the engine

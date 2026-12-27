@@ -34,7 +34,7 @@
     "Glob patterns are not allowed in write operations. Please specify an exact file path.": "引擎：写文件不能用通配符，要给出确切路径",
   };
 
-  /* G10: "@path" / "@\"a path\"" in what you typed shows as a small file chip (the engine read that file itself) */
+  /* "@path" / "@\"a path\"" in what you typed shows as a small file chip (the engine read that file itself) */
   const AT_RE = /(^|\s)@("[^"\n]+"|[^\s"]+)/g;
   function atChips(text) {
     const t = String(text || "");
@@ -153,8 +153,8 @@
       }
       case "ExitPlanMode": return { icon: "list", verb: "计划", main: "提交执行计划" };
       default: {
-        const mt = CF.mcpTool(name);                     // G8: a connector's tool: "GitHub · 搜索 issue  repo / query"
-        if (mt && mt.computer) {                         // G9: "电脑 · 点击 (640, 360)"
+        const mt = CF.mcpTool(name);                     // a connector's tool: "GitHub · 搜索 issue  repo / query"
+        if (mt && mt.computer) {                         // "电脑 · 点击 (640, 360)"
           const det = CF.computerDetail(mt.tool, input);
           return { icon: "monitor", verb: "电脑", main: esc(mt.label) + (det ? ' <span class="sub">' + esc(det) + "</span>" : "") };
         }
@@ -209,7 +209,7 @@
     return b;
   }
 
-  /* a small icon button under a message / an answer (G6: 编辑, 重试, 回到这里, 从这里分叉) */
+  /* a small icon button under a message / an answer (编辑, 重试, 回到这里, 从这里分叉) */
   function actBtn(icon, title, on) {
     const b = h("button", { class: "act-btn br", type: "button", title, "aria-label": title }, CF.iconEl(icon));
     b.addEventListener("click", (e) => { e.stopPropagation(); on(b); });
@@ -249,7 +249,7 @@
       this.onQueue = null;            // (action, uuid) -> Promise: 撤回 / 立即发送 a queued message
       this.onUndo = null;             // (tool_id, backup event) -> Promise<result | null>
       this.onRestore = null;          // (text): put a message that never reached the model back into the input box
-      this.onBranch = null;           // (op, data) -> Promise<bool>: G6 edit / retry / rewind / switch / fork (app.js asks first)
+      this.onBranch = null;           // (op, data) -> Promise<bool>: edit / retry / rewind / switch / fork (app.js asks first)
       this.turnUser = null;           // your message the current turn answers: {uuid, text, ev}
       this.autoTurn = false;          // the current turn is one the engine began by itself (no message of yours to retry)
       this.belowEl = null;            // the "后面还有 N 轮" note after 回到这里
@@ -270,7 +270,7 @@
     }
 
     dispose() { this.scroller.removeEventListener("scroll", this._onScroll); }
-    /* Everything off the screen: the conversation is drawn again from its new start (G6: another version / 回到这里). */
+    /* Everything off the screen: the conversation is drawn again from its new start (another version / 回到这里). */
     reset() {
       Array.from(this.blocks.values()).forEach((b) => { if (b.timer) clearTimeout(b.timer); });
       this.root.replaceChildren();
@@ -328,8 +328,8 @@
       if (this.belowEl) { this.belowEl.remove(); this.belowEl = null; }        // it goes on from here: the hidden turns are another version now
       const ts = t ? h("span", { class: "ts", text: CF.when(t), title: CF.fullTime(t) }) : null;
       const acts = h("div", { class: "msg-acts" }, copyBtn(() => text, "复制这条消息"), ts);
-      const bubble = h("div", { class: "bubble" + (info.ev.command ? " cmd" : "") }, atChips(text));     // G10: a slash command, @files
-      if (!String(text || "").trim()) bubble.hidden = true;           // G7: a message that is only pictures
+      const bubble = h("div", { class: "bubble" + (info.ev.command ? " cmd" : "") }, atChips(text));     // a slash command, @files
+      if (!String(text || "").trim()) bubble.hidden = true;           // a message that is only pictures
       const pics = Array.isArray(info.ev.images) && info.ev.images.length ? h("div", { class: "uimgs" }, info.ev.images.map((src) =>
         src ? h("img", { class: "uimg", src, alt: "图片" }) : h("div", { class: "uimg none", title: "图片（记录里只存了原图，这里不显示）" }, CF.iconEl("eye")))) : null;
       let more = null;
@@ -548,14 +548,14 @@
       this._add(wrap);
     }
 
-    /* G7: this answer came from the vision model (the turn had new images; the gateway sent it there) */
+    /* this answer came from the vision model (the turn had new images; the gateway sent it there) */
     via(ev) {
       if (ev.parent) return;
       this._close();
       this._add(h("div", { class: "via-note" }, CF.iconEl("eye"), h("span", { text: "由 " + (ev.name || ev.profile) + " 看图" })));
     }
 
-    /* G10: what a slash command printed (/context's table, /rename's note, a skill's answer) */
+    /* what a slash command printed (/context's table, /rename's note, a skill's answer) */
     commandOutput(text) {
       this._close();
       this.group = null;
@@ -566,7 +566,7 @@
       this._add(el);
     }
 
-    /* G10+: the documents a turn made (Word, PDF, Excel, ...) - cards; a click previews it in the right panel */
+    /* the documents a turn made (Word, PDF, Excel, ...) - cards; a click previews it in the right panel */
     fileCards(files, sid) {
       if (!files.length) return;
       this._close();
@@ -583,7 +583,7 @@
       this._add(row);
     }
 
-    /* G10: compaction - running (a line that goes away), done / failed, the boundary (a divider that stays) */
+    /* compaction - running (a line that goes away), done / failed, the boundary (a divider that stays) */
     compact(ev) {
       this._close();
       this.group = null;
@@ -631,7 +631,7 @@
       const texts = this.turnBlocks.map((b) => b.text).filter((s) => s && s.trim());
       const tu = this.autoTurn ? null : this.turnUser;
       const br = [];
-      if (tu && tu.uuid && this.onBranch && !tu.ev.command) {   // G6: 重试 / 从这里分叉 / ‹ 2/3 › of the answers to the same message
+      if (tu && tu.uuid && this.onBranch && !tu.ev.command) {   // 重试 / 从这里分叉 / ‹ 2/3 › of the answers to the same message
         br.push(actBtn("replay", "重试：让它重新回答这条消息", () => this.onBranch("retry", { uuid: tu.uuid, text: tu.text })));
         br.push(actBtn("fork", "从这里分叉：新开一个对话，从这一轮之后接着聊（原对话不变）", () => this.onBranch("fork", { uuid: tu.uuid, text: tu.text })));
         const a = tu.ev.answers;
@@ -809,7 +809,7 @@
       row.dur = row.status === "bg" ? null : ev.t && row.t0 ? Math.max(0, ev.t - row.t0) : ev.dur_ms;   // t0 moves to the yes: waiting is not run time
       this._stat(row);
       if (row.sub) return;
-      if (Array.isArray(o.images) && o.images.length && !row.shots) {      // G9: a screenshot stays visible in the conversation
+      if (Array.isArray(o.images) && o.images.length && !row.shots) {      // a screenshot stays visible in the conversation
         row.shots = h("div", { class: "tool-shots" }, o.images.slice(0, 4).map((src) => {
           const im = h("img", { class: "tool-shot", src, alt: "截图", loading: "lazy", title: "点击放大" });
           im.addEventListener("click", (e) => { e.stopPropagation(); CF.showImage ? CF.showImage(src) : window.open(src, "_blank"); });
@@ -918,7 +918,7 @@
     /* ----- cards that need the person: permission, question, plan ----- */
     _askText(ev, forReceipt) {
       const name = ev.tool || ev.name;
-      const mt = CF.mcpTool(name);                     // G8: "助手想要使用 GitHub · 新建 issue"
+      const mt = CF.mcpTool(name);                     // "助手想要使用 GitHub · 新建 issue"
       const verb = name === "Write" ? "创建文件" : name === "Edit" ? "编辑文件" : SHELL[name] ? "运行命令" : name === "Read" ? "读取文件"
         : mt && mt.computer && mt.tool === "request_access" ? "操控这些应用"
         : mt ? "使用 " + mt.server + " · " + mt.label : "使用 " + (ev.name || name);
@@ -1009,7 +1009,7 @@
       const card = h("div", { class: "ask" + (risky ? " risky" : "") });
       card.append(h("div", { class: "ask-head" }, CF.iconEl(risky ? "warn" : "shield"), h("span", { html: "助手想要" + esc(verb) + (target ? " <b>" + esc(target) + "</b>" : "") })));
       card.append(h("div", { class: "ask-body" }, askPreview(ev, this.cwd)));
-      const confirm = !!(v && v.confirm);              // G8: a connector's write action: asked in every mode
+      const confirm = !!(v && v.confirm);              // a connector's write action: asked in every mode
       const mtc = CF.mcpTool(ev.tool || ev.name), grant = !!(mtc && mtc.computer && mtc.tool === "request_access");
       if (v && v.reason) card.append(h("div", { class: "ask-verdict " + level }, h("span", { class: "lv", text: grant ? "授权" : confirm ? "写操作" : LEVEL[level] || level }), h("span", { class: "vr", text: v.reason })));
       const notes = [];

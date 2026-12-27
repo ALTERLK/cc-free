@@ -1,14 +1,13 @@
-"""DESIGN 9s phase 1 gateway tests (offline): reasoning sent back to the provider, the model-family defaults (effort
+"""Gateway tests (offline): reasoning sent back to the provider, the model-family defaults (effort
 levels and mapping, thinking off), the ToolSearch answer and the engine's placeholder tool.
 
-    python -X utf8 -m unittest test_gateway_think -v        (run from E:\\cc-free\\gui\\testkit)
+    python -X utf8 -m unittest test_gateway_think -v        (run from gui\\testkit)
 
 One FakeUpstream stands in for the provider; the REAL gateway.py runs as a subprocess with its own env file in testkit\\run.
 """
 import json
 import os
 import sys
-import time
 import unittest
 import urllib.error
 import urllib.request

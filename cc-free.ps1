@@ -3,7 +3,7 @@
 # Process-scoped only: no setx, no registry, no PATH change, nothing written to ~/.claude or VS Code.
 # Fails closed: if the endpoint is missing, unlisted, or an Anthropic/Claude host, it refuses to start.
 #
-# Usage:  cc-free.bat            -> interactive session in E:\cc-free\work
+# Usage:  cc-free.bat            -> interactive session in the work folder
 #         cc-free.bat -p "task"  -> headless one-shot (extra args go to claude)
 # Optional (set by the GUI backend, process-scoped): CC_FREE_PROFILE=<id from profiles.json> selects a model profile;
 # CC_FREE_FILE_CHECKPOINTS=1 turns on file checkpoints (see step 4).
@@ -24,7 +24,7 @@ if ($left.Count -gt 0) { Stop-Launcher ("could not clear inherited variables: " 
 # 2) Read endpoint.env (KEY=VALUE, '#' comments). Values are never printed.
 $envFile = Join-Path $root 'endpoint.env'
 $envNote = ''
-if ($env:CC_FREE_ENV) {          # offline test/mock configs only: must live INSIDE E:\cc-free; an invalid value refuses (never falls back silently)
+if ($env:CC_FREE_ENV) {          # offline test/mock configs only: must live INSIDE the cc-free folder; an invalid value refuses (never falls back silently)
     $wantEnv = [IO.Path]::GetFullPath($env:CC_FREE_ENV)
     if (-not $wantEnv.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { Stop-Launcher ("CC_FREE_ENV must point inside " + $root) }
     $envFile = $wantEnv
@@ -74,7 +74,7 @@ if ($env:CC_FREE_PROFILE) {
 
 # 4) Process-scoped configuration.
 $cfgDir = Join-Path $env:USERPROFILE '.cc-free'
-if ($env:CC_FREE_HOME) {         # separate config/history dir for tests; must live INSIDE E:\cc-free, otherwise refuse
+if ($env:CC_FREE_HOME) {         # separate config/history dir for tests; must live INSIDE the cc-free folder, otherwise refuse
     $wantHome = [IO.Path]::GetFullPath($env:CC_FREE_HOME)
     if (-not $wantHome.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { Stop-Launcher ("CC_FREE_HOME must point inside " + $root) }
     if (-not (Test-Path -LiteralPath $wantHome)) { New-Item -ItemType Directory -Path $wantHome -Force | Out-Null }
@@ -94,7 +94,7 @@ foreach ($p in 'NO_PROXY', 'no_proxy') {     # never send loopback gateway traff
 $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
 $env:DISABLE_TELEMETRY = '1'
 $env:DISABLE_AUTOUPDATER = '1'
-# 4b) The egress guard (gateway\egress.py, DESIGN 9r): every https connection the engine opens to the internet goes through
+# 4b) The egress guard (gateway\egress.py): every https connection the engine opens to the internet goes through
 #     the gateway's guard, which refuses Anthropic's hosts and the engine's telemetry and passes everything else untouched.
 #     The switches above are the engine's own promise; the guard does not depend on it. No guard -> no engine (fail closed).
 $egPort = 0
@@ -119,7 +119,7 @@ $tmpWant = $env:CC_FREE_TMPDIR
 if ($tmpWant -and [IO.Path]::IsPathRooted($tmpWant) -and (Test-Path -LiteralPath $tmpWant -PathType Container)) { $env:CLAUDE_CODE_TMPDIR = $tmpWant }
 # 5) Dedicated workspace so no .claude/ folders appear in real projects.
 $work = Join-Path $root 'work'
-# Optional: CC_FREE_CWD may point at a folder INSIDE E:\cc-free (used by the trial runner); anything else is ignored.
+# Optional: CC_FREE_CWD may point at a folder INSIDE the cc-free folder (used by the trial runner); anything else is ignored.
 $want = $env:CC_FREE_CWD
 if ($want -and (Test-Path -LiteralPath $want)) {
     $full = (Resolve-Path -LiteralPath $want).Path

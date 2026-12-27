@@ -11,7 +11,6 @@
     FakeMacHelper  tests: the helper's answers from a JSON spec, every action recorded; nothing real is touched
 
 Standard library only. Rules (who may be driven, secret windows, password boxes) live in computer_mcp.MacComputer."""
-import base64
 import contextlib
 import json
 import os

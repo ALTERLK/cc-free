@@ -3,7 +3,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -83,7 +82,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(classify_user(u([{"type": "text", "text": "[Request interrupted by user for tool use]"}]))[0], "interrupt")
         self.assertEqual(classify_user(u("x", isMeta=True))[0], "hidden")
         self.assertEqual(classify_user(u("This session is being continued...", isCompactSummary=True))[0], "compact")
-        # G10: a slash command you typed is shown as what you typed; its tag-only leftovers stay hidden
+        # a slash command you typed is shown as what you typed; its tag-only leftovers stay hidden
         self.assertEqual(classify_user(u("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n"
                                          "<command-args></command-args>")), ("command", "/compact"))
         self.assertEqual(classify_user(u("<command-message>init</command-message>\n<command-name>/init</command-name>")),

@@ -1,4 +1,4 @@
-"""G6: edit, retry, switch version, 回到这里 (with the files), fork - on an open session and on a recorded conversation
+"""edit, retry, switch version, 回到这里 (with the files), fork - on an open session and on a recorded conversation
 (PROTOCOL.md 18). The mock engine writes transcripts like the real one when MOCK_HOME is set."""
 import json
 import os

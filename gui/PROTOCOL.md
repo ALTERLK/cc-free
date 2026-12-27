@@ -1,6 +1,6 @@
 # cc-free 引擎协议手册（Claude Code 2.1.328 · stream-json 无头接口）
 
-状态：G0 完成（2026-11-19）；G4 补了文件检查点与回退（第 15 节，2026-11-20）；G5 补了权限规则、拒绝规则、排队消息（第 16 节，2026-11-20）。对象是 `E:\cc-free\app` 里锁定的 **Claude Code 2.1.328**。官方没有公开这套接口的完整文档，下面每一条都来自**离线实测**：真引擎 + 真网关 + 脚本化假上游（`gui\testkit`），**没有 API key、没有费用、全程回环地址**。
+对象是 Claude Code 2.1.328。官方没有公开这套接口的完整文档，下面每一条都来自离线实测：真引擎、真网关，加上按脚本回答的假服务商（`gui\testkit`）。测试不需要 API key，没有费用，只使用回环地址。
 
 - 原始记录：`gui\g0\results\*.json`（结论）、`*.raw.jsonl`（逐行原始收发）、`help.txt`（`--help` 全文）。
 - 标记：✅ 已实测　⚠️ 有前提或部分验证　❓ 未验证（要依赖它之前先测）。
@@ -42,7 +42,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 - `--permission-prompts host`：权限询问交给宿主（我们）；`none` 则一切需要询问的都被自动拒绝。
 - `--replay-user-messages`：把我们发的用户消息回显到 stdout（`isReplay:true`），用来确认引擎已收到。
 - 启动器 `cc-free.bat` → `cc-free.ps1`：清掉继承的 `ANTHROPIC_*`/`CLAUDE*`，读 `endpoint.env`，校验端点（非 https 只允许回环；Anthropic 域名一律拒绝），设 `CLAUDE_CONFIG_DIR`（默认 `%USERPROFILE%\.cc-free`）。
-- 测试用覆盖（都必须指向 `E:\cc-free` 之内，否则拒绝启动）：`CC_FREE_ENV`（假配置文件）、`CC_FREE_HOME`（独立配置/历史目录）、`CC_FREE_CWD`（工作目录）。
+- 测试用覆盖（都必须指向 cc-free 文件夹之内，否则拒绝启动）：`CC_FREE_ENV`（假配置文件）、`CC_FREE_HOME`（独立配置/历史目录）、`CC_FREE_CWD`（工作目录）。
 - GUI 专用开关：`CC_FREE_FILE_CHECKPOINTS=1` → `cc-free.ps1` 在清掉 `CLAUDE*` 之后换成引擎的 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true`（文件检查点，§15）；命令行里直接用 `cc-free.bat` 时没有它，行为不变。
 - 通过 `cmd.exe /c cc-free.bat …` 启动，子进程加 `CREATE_NO_WINDOW`；启动到 `initialize` 应答约 **3 秒**。
 
@@ -51,7 +51,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 - stdin / stdout 都是**每行一个 JSON**，UTF-8。中文、emoji、CJK 文件名往返逐字节一致 ✅。
 - stderr 是文本：第一行 `cc-free: endpoint host = … | model = … | config = …`；每个进程一次 `[claude-code:unrecognized_model] {…}`（模型名不在引擎价格表里，无害）；命令行参数错误也在这里（`error: option … argument missing`），随后进程退出。
 - ⚠️ **空字符串参数过不了 `bat → powershell → claude.cmd`**：`--tools ""` 会报 `option '--tools <tools...>' argument missing`。用 **`--tools=`**（带等号）代替 ✅。以后所有"值可能为空"的参数都要这样处理。
-- 进程树：被中断的工具所起的子进程在 0.5 秒内被杀、无孤儿 ✅。关闭会话时由后端 `taskkill /T /F` 兜底（关闭 stdin 后引擎是否自己退出 ❓，G1 单测里验证）。
+- 进程树：被中断的工具所起的子进程在 0.5 秒内被杀、无孤儿 ✅。关闭会话时由后端 `taskkill /T /F` 兜底（关闭 stdin 后引擎是否自己退出 ❓）。
 
 ## 3. 一轮对话的事件顺序
 
@@ -72,7 +72,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 - **忙的时候再发的消息会排队**，当前轮 `result` 之后依次处理，每条各自一轮（各自的 init/status/user/assistant/result）✅。
 - 进程在两轮之间常驻、上下文连续 ✅。
 - 工具参数经网关后是**一整块** `input_json_delta`（网关不逐字流参数），文本是逐段 `text_delta` ✅。
-- `thinking` 内容块：假上游不产生，真实模型的 reasoning 经网关怎么呈现 ❓（G1 的真引擎验收时看）。
+- `thinking` 内容块：假上游不产生，真实模型的 reasoning 经网关怎么呈现 ❓。
 - 子代理（Task/Agent 工具）事件 ❓：`parent_tool_use_id` 非空表示来自子代理，没有专门探针。
 
 ## 4. 宿主 → 引擎（stdin）
@@ -104,10 +104,10 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 | `set_max_thinking_tokens` | 参数名未核对 | success | ⚠️ |
 | `reload_plugins` / `cancel_async_message` / `seed_read_state` | — | success | ⚠️ 用不到 |
 | `apply_flag_settings` / `stop_task` / `mcp_reconnect` / `mcp_toggle` / `mcp_set_servers` | 需要 `settings` / `task_id` / `serverName` / `servers` | 缺参数时报明确的 error | ⚠️ 用不到 |
-| `rewind_files` | — | error `File rewinding is not enabled.`（默认关闭；回滚改动留给 G5 评估） | ❌ |
+| `rewind_files` | — | error `File rewinding is not enabled.`（默认关闭，见 §15） | ❌ |
 | `get_session_state`、未知 subtype | — | error，`error_code: unsupported_request` | ❌ |
 
-`system/init.capabilities` 里还有 `interrupt_cancel_queued_v1`、`interrupt_send_now_v1`、`interrupt_requeue_taken_v1`、`msg_lifecycle_v1` 等，暗示有"取消排队消息 / 立即发送"的变体，参数格式 ❓ 没探索（G2 评估"排队消息可撤回"时再测）。
+`system/init.capabilities` 里还有 `interrupt_cancel_queued_v1`、`interrupt_send_now_v1`、`interrupt_requeue_taken_v1`、`msg_lifecycle_v1` 等，暗示有"取消排队消息 / 立即发送"的变体，前两个的用法见 §16，其余没有探索 ❓。
 
 ## 5. 引擎 → 宿主（stdout）事件目录
 
@@ -154,7 +154,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 - `ExitPlanMode`：`input` 可能带 `plan`。应答 allow → 工具结果 `User has approved exiting plan mode.`，**引擎自己退出计划模式**（下一轮 `permissionMode` 回到 `default`）✅；拒绝（deny + message）表示不接受计划 ⚠️ 没单独测。
 
 **不要用的东西**：
-- 照抄 `permission_suggestions` 里 destination 为 `localSettings` 的 `addRules` 会往项目目录写 `.claude\settings.local.json` → 不用这个目标；"总是允许"把同样的规则改成 destination `session`（G5 实测可用，见 §16）。
+- 照抄 `permission_suggestions` 里 destination 为 `localSettings` 的 `addRules` 会往项目目录写 `.claude\settings.local.json` → 不用这个目标；"总是允许"把同样的规则改成 destination `session`（实测可用，见 §16）。
 - 回答 Write 时在 `updatedPermissions` 里带 `{type:"setMode",…}` 没有效果（第二次写文件仍然问）✅ → "本会话允许编辑"走 `set_permission_mode`；但回答 `ExitPlanMode` 时带 `setMode` **有效**（§16）。
 
 ## 7. 中断 `interrupt`
@@ -181,7 +181,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 | `auto` | ⚠️ 接受，但工具调用全被拒 | 安全检查跑在 Anthropic 的服务器上（引擎原文 "The check runs on the server"），经网关不存在 → "Auto mode is unavailable…"；GUI 的"自动"由后端实现，**不用它** |
 | `bypassPermissions` | ⚠️ 只有进程启动时带了 `--allow-dangerously-skip-permissions`（或 `--dangerously-skip-permissions`）才能切；否则报 `bypass_not_launched` | 完全不问，也就**没有任何护栏** ✅ |
 
-设计结论：我们要的"自由"不用 bypass 实现，而是**后端自己应答每一条 `can_use_tool`**（自动允许 + 一份"不可逆破坏"硬拒绝名单，见 DESIGN §7）；bypass 只作为设置里默认关闭的高级选项（需要重启会话）。
+设计结论：我们要的"自由"不用 bypass 实现，而是**后端自己应答每一条 `can_use_tool`**（自动允许 + 一份"不可逆破坏"硬拒绝名单，见 `docs\architecture.md`）；bypass 只作为设置里默认关闭的高级选项（需要重启会话）。
 
 ## 9. 模型与档案
 
@@ -221,7 +221,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 - `--autocompact auto` 或 `≥100000` ✅（`50000` 会启动失败并给出明确报错）。引擎假设窗口是 1,000,000，真实模型窗口更小时必须按档案设置，否则不会及时压缩。
 - 引擎还会在第一条用户消息里附带 `<system-reminder>`（环境信息、git 提交署名等）。默认的提交署名是 `Co-Authored-By: Claude Code …`，要去掉得改 `.cc-free\settings.json`，❓ 未实测，列入待办。
 
-## 13. 对 G1 的设计结论
+## 13. 设计结论
 
 1. 会话 = 一个 `cc-free.bat` 子进程 + stdin 写入器 + stdout 读取线程；每个会话一个事件序号（SSE `id`）。
 2. 权限：`can_use_tool` 挂起在后端，前端点按钮后回 allow / deny；`control_cancel_request` 撤卡片；"本会话允许编辑" = allow + `set_permission_mode acceptEdits`；不提供"总是允许"。
@@ -234,22 +234,22 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 
 ## 14. 回归（升级 Claude Code 前后各跑一次）
 
-**2026-11-28 起这些不用手动跑了**：设置 → 引擎 → 升级（或 `upgrade-engine.bat --to latest`）会把新版本装在 `engines\<版本>` 旁边，再用 `gui\tools\engine_check.py` 自动跑下面全部免费探针 + `e2e_offline.py`，结果和现在的版本逐项对比，通过后由你决定切换（DESIGN 9p）。下面的命令仍可单独用来排查某一项；设 `CC_FREE_ENGINE=<版本>` 指定引擎版本，`CC_FREE_PROBE_RESULTS=<目录>` 指定结果目录。
+**2026-11-28 起这些不用手动跑了**：设置 → 引擎 → 升级（或 `upgrade-engine.bat --to latest`）会把新版本装在 `engines\<版本>` 旁边，再用 `gui\tools\engine_check.py` 自动跑下面全部免费探针 + `e2e_offline.py`，结果和现在的版本逐项对比，通过后由你决定切换。下面的命令仍可单独用来排查某一项；设 `CC_FREE_ENGINE=<版本>` 指定引擎版本，`CC_FREE_PROBE_RESULTS=<目录>` 指定结果目录。
 
 **2.1.328 → 2.1.332（2026-11-28 实测）**：22 个参数都在，`--help` 没变，27 项全过，用时 13 分钟；结论"通过，有不同"，15 处不同全是字段增减，cc-free 一个都不读：
 - `can_use_tool` 不再带 `server_policy_ask_only`（§5 本来就写了不依赖），各项询问照样来、决定照样生效。
 - `initialize` / `system/init` 多了 `sandbox_enabled`，`system/init` 还多了 `served_by_anthropic`。
 - 转录里 `api-request` 行多了 `echoWireToolInputs`、`thread`，`user` 行多了 `rowSource`、`sentAtMs`（`history.py` 只按已知字段读，多出来的忽略）。
 
-**2.1.332 的出网实测（2026-11-29，DESIGN 9r）**：完整检查全程开着网关的出网守门（记录模式）+ 每 0.5 秒看一遍引擎进程的 TCP 连接。
+**2.1.332 的出网实测（2026-11-29）**：完整检查全程开着网关的出网守门（记录模式）+ 每 0.5 秒看一遍引擎进程的 TCP 连接。
 
 - 第一次：引擎自己 0 次外连，0 次试图连 Anthropic 或遥测（守门 0 次拦截）。唯一经守门出去的是 3 次 `registry.npmmirror.com:443`，来自 `g5_probe` 让引擎执行的 `npm test`：npm 的更新提示按用户自己的 `.npmrc` 去镜像查 npm 新版本，不是引擎发的。网络一项据此改成：只有守门拦下的连接（引擎想连 Anthropic / 遥测）和引擎进程绕过守门的直连才算失败，命令经守门放行的连接只列出来；检查的环境里加 `npm_config_update_notifier=false`。
 - 第二次：28 项全过，守门一条连接记录都没有，连接采样没看到引擎进程连任何非本机地址。
-- 结论：在 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`DISABLE_TELEMETRY=1`、`DISABLE_AUTOUPDATER=1` 之下，2.1.332 在离线检查覆盖的这些用法里不主动联网，不需要再补开关（计划第 1 部分 ②）。引擎程序里写着的 `api.anthropic.com`、`claude.ai`、`mcp-proxy.anthropic.com`、datadog 采集地址、`storage.googleapis.com` 这次都没被碰到；以后哪个版本开始碰，守门会挡下，升级检查会判没通过。
+- 结论：在 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`DISABLE_TELEMETRY=1`、`DISABLE_AUTOUPDATER=1` 之下，2.1.332 在离线检查覆盖的这些用法里不主动联网，不需要再补开关。引擎程序里写着的 `api.anthropic.com`、`claude.ai`、`mcp-proxy.anthropic.com`、datadog 采集地址、`storage.googleapis.com` 这次都没被碰到；以后哪个版本开始碰，守门会挡下，升级检查会判没通过。
 - 覆盖不到的：检查用的是假模型，没让引擎用网页搜索、网页抓取这类联网工具（用到时它们的连接经守门放行，Anthropic 的地址照样挡）；用户的旧插件目录 `~\.cc-free\plugins\marketplaces\claude-plugins-official\.gcs-sha` 是 11-19 第一次启动时从 Google 云存储拉的，那之后没有再拉，现在也会被守门挡下。
 
 ```powershell
-Set-Location E:\cc-free\gui\g0
+Set-Location gui\g0
 python -I -X utf8 g0_probe.py            # 全部探针（约 4 分钟，免费、离线）
 python -I -X utf8 g0_probe.py interrupt   # 只跑一项
 python -I -X utf8 help_dump.py            # 保存 --help，和旧的 help.txt 对比标志有没有变
@@ -269,38 +269,38 @@ python -I -X utf8 g6_probe3.py            # cc-free 给消息的 uuid 就是转�
 探针之后再跑后端的两套回归（也是免费、离线），确认"后端 ⇄ 真引擎"这一层没坏：
 
 ```powershell
-python -I -X utf8 E:\cc-free\gui\backend\tests\run_tests.py      # 385 项单元测试（假引擎），约 3 分钟
-python -I -X utf8 E:\cc-free\gui\backend\tests\e2e_offline.py    # 15 项：真引擎 + 真启动器 + 真网关 + 假模型，约 3 分钟
+python -I -X utf8 gui\backend\tests\run_tests.py      # 单元测试（假引擎）
+python -I -X utf8 gui\backend\tests\e2e_offline.py    # 真引擎 + 真启动器 + 真网关 + 假模型，约 3 分钟
 ```
 
-`e2e_offline.py` 的 8f 在真引擎上走一遍 G6 的分支和文件恢复（§18，含 Q23 的两个坑）。8a（五个模式 × 七类动作）把 §8、§16、§17 里和权限有关的结论一次过一遍：引擎升级后这一项失败，先看断言信息里每一步的工具结果原文。
+`e2e_offline.py` 的 8f 在真引擎上走一遍分支和文件恢复（§18，含 Q23 的两个坑）。8a（五个模式 × 七类动作）把 §8、§16、§17 里和权限有关的结论一次过一遍：引擎升级后这一项失败，先看断言信息里每一步的工具结果原文。
 
 升级引擎后如果 `e2e_offline.py` 失败而 `run_tests.py` 通过，说明是引擎的真实输出变了（先看 `tests\fixtures\*.raw.jsonl` 与新的录制有什么不同，再改 `translate.py`）。
 
 真实模型验收脚本 `acceptance_real.py`（2026-11-19 用真实 API 跑过一次，结果 PASS）：
 
 ```powershell
-python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --selftest             # 免费：权限策略自测（60 条样本）
-python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --dry-run              # 免费：假模型预演整条判定链路（约 10 秒）
-python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --dry-run --dry-scenario slow --max-requests 0   # 免费：验证预算熔断
-python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-paid-run   # ⚠ 花真钱（约 5–15 次上游调用）；不带这个开关会拒绝运行
+python -I -X utf8 gui\backend\tests\acceptance_real.py --selftest             # 免费：权限策略自测（60 条样本）
+python -I -X utf8 gui\backend\tests\acceptance_real.py --dry-run              # 免费：假模型预演整条判定链路（约 10 秒）
+python -I -X utf8 gui\backend\tests\acceptance_real.py --dry-run --dry-scenario slow --max-requests 0   # 免费：验证预算熔断
+python -I -X utf8 gui\backend\tests\acceptance_real.py --i-approve-paid-run   # ⚠ 花真钱（约 5–15 次上游调用）；不带这个开关会拒绝运行
 ```
 
 引擎升级后想确认"真实模型下整条链路还通"，只重跑最后一条（每次约 7 万输入 token，开跑前先确认）；前三条不花钱。
 
-## 15. 文件检查点与回退（G4 探针，2026-11-20）
+## 15. 文件检查点与回退（2026-11-20）
 
 探针 `gui\g0\g4_probe.py`（真引擎 + 真网关 + 假模型，免费、离线），结果 `results\g4_checkpoint.json`。
 
-- **开关** ✅：无头模式（`-p`）默认**不**做文件检查点，`rewind_files` 会答 "File rewinding is not enabled."（G0 见过）。引擎认环境变量 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true`（官方 SDK 的 `enableFileCheckpointing` 就是设这个）。
+- **开关** ✅：无头模式（`-p`）默认**不**做文件检查点，`rewind_files` 会答 "File rewinding is not enabled."。引擎认环境变量 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true`（官方 SDK 的 `enableFileCheckpointing` 就是设这个）。
 - **cc-free 的接法**：`cc-free.ps1` 第一步会清掉所有继承的 `CLAUDE*` 变量，所以 GUI 传 `CC_FREE_FILE_CHECKPOINTS=1`，由 `cc-free.ps1` 换成上面的开关（只认值 `1`）。后端默认给每个引擎都设（`config.py` 的 `file_checkpoints`）；命令行里直接用 `cc-free.bat` 时不设，行为不变。
 - **备份位置** ✅：`<配置目录>\file-history\<会话 id>\<路径哈希>@v<n>`（探针里是 `f80d7690e524e1c9@v1`，32 字节 = 改动前的原文）；真实 `~\.claude\file-history` 不受影响。转录里多两种行：`file-history-snapshot`、`file-history-delta`（探针一轮一次编辑，各 1 行）。G3 的删除会话本来就会删 `file-history\<id>`。
 - **运行中回退** ✅：控制请求 `{"subtype":"rewind_files","user_message_id":"<用户消息 uuid>","dry_run":true}` → `{canRewind:true, filesChanged:[绝对路径…], insertions:1, deletions:1}`，文件不动；不带 `dry_run`（或 `false`）→ `{canRewind:true, skippedLinks:0}`，文件回到**这条消息之前**的样子（0.01 秒）。`user_message_id` 用引擎回显用户消息（`--replay-user-messages`）时带的 `uuid`。它只动文件，不动对话。
 - **空闲对话回退** ✅：`cc-free.bat --resume <会话 id> --rewind-files <用户消息 uuid>`，**不能**带 `-p`、`--input-format` 等（否则报 `--rewind-files is a standalone operation and cannot be used with a prompt`）；恢复后打印 `Files rewound to state at message <uuid>`、退出码 0，约 2.6 秒。同样要设 `CC_FREE_FILE_CHECKPOINTS=1`。
 - 只有经文件工具（Edit / Write 等）做的改动有备份；Bash 命令造成的改动（删文件、生成物）回不去。
-- G6 用到的隐藏参数（`--help` 里没有）：`--resume-session-at <uuid>`、`--resume-drops-turn <uuid>`。G6 探针证实：`--resume-session-at` **只能截在引擎载入的那一条链上**，切不到旧分支；cc-free 切分支改用"明确检查点"，见 §18。
+- 分支用到的隐藏参数（`--help` 里没有）：`--resume-session-at <uuid>`、`--resume-drops-turn <uuid>`。探针证实：`--resume-session-at` **只能截在引擎载入的那一条链上**，切不到旧分支；cc-free 切分支改用"明确检查点"，见 §18。
 
-## 16. 权限规则、拒绝规则、排队消息（G5 探针，2026-11-20）
+## 16. 权限规则、拒绝规则、排队消息（2026-11-20）
 
 探针 `gui\g0\g5_probe.py`（Q1–Q4）、`g5_probe2.py`（Q5–Q6），真引擎 + 真网关 + 假模型，免费、离线；结果 `results\g5_permissions.json`（`"秘密"文件都是探针现造的一行假内容）。
 
@@ -337,7 +337,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - `priority` 为 `next` / `later` / 不带：三者效果一样——排队消息都在**当前一轮结束后单独开一轮**，不会插进正在进行的工具循环（假模型记录的请求为证）✅。界面文案"当前这一轮结束后处理"与此一致。
 - **启动中发的消息** ✅：引擎完成初始化之前收到的消息（哪怕是第一条）也会走 `command_lifecycle`（`queued` → `started`）。后端只把"发出时前面还有消息"的标成排队；界面只认自己标过的 uuid，其余 queue 事件忽略。
 
-## 17. 拒绝规则的边角、任务清单、后台子代理、计划模式、临时目录（G5 探针与端到端，2026-11-20）
+## 17. 拒绝规则的边角、任务清单、后台子代理、计划模式、临时目录（2026-11-20）
 
 探针 `gui\g0\g5_probe3.py`（Q7）、`g5_probe4.py`（Q8a–c），真引擎 + 真网关 + 假模型，免费、离线；结果 `results\g5_permissions.json`（键 `q7`）、`results\g5_tasks.json`、`g5_q7.raw.jsonl`、`g5_q8b.raw.jsonl`、`g5_q8c.raw.jsonl`。计划模式和临时目录两条来自 `backend\tests\e2e_offline.py`（8a、8e、9）和直接读引擎本体。
 
@@ -371,7 +371,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - 引擎意外退出 → `notice {level:"warn", crash:true, text:"引擎意外退出（退出码 …），N 秒后自动重连（第 n 次，最多 2 次）。…"}` + `state starting`，按 1 秒、3 秒延迟用 `--resume` 重启，之后 `notice {level:"info", text:"已重新启动引擎，接着刚才的对话"}`；进行中的那一轮没完成时文案里会提示重发；排队中的消息发 `queue {state:"cancelled", lost:true}`，页面保留这条气泡、标成没送到，并给一个"放回输入框"按钮。
 - 10 分钟内第 3 次 → `error {text, can_restart:true}` + `state closed`，服务器随后结束这条事件流；`POST /api/sessions/<id>/restart`（"重新连接"，重复点击返回 `already`）之后，页面从上次的序号重新订阅（`Last-Event-ID`）。
 
-## 18. 分支：编辑、重试、切换版本、分叉、回退（G6 探针，2026-11-21）
+## 18. 分支：编辑、重试、切换版本、分叉、回退（2026-11-21）
 
 探针 `gui\g0\g6_probe.py`（Q0–Q12）、`g6_probe2.py`（Q13–Q19）、`g6_probe3.py`（Q20–Q22），真引擎 + 真网关 + 假模型，免费、离线；结果 `results\g6_branches.json`、`results\g6_branches2.json`、`results\g6_branches3.json`。挑叶子和续接的逻辑另外直接读了引擎本体（转录处理器 `Van()` 的 `finish()`、续接入口 `TLe()` / `nwe()`、检查点写入 `iwn()`）。
 
@@ -423,7 +423,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 
 
 
-**对 G6 的设计结论**
+**设计结论**
 1. **切换版本 / 编辑 / 重试 / 回到这里**：会话必须空闲（没有进行中的一轮、没有待答的询问和排队消息、没有后台任务）→ 关掉它的引擎 → 往转录末尾写一行明确检查点 → 普通 `--resume` 重启 →（编辑 / 重试）发出新的提问。
    - 编辑 = 检查点指向原提问的 `parentUuid` + 发改过的文字（原提问里的图片等非文字内容照旧带上）。
    - 重试 = 检查点指向原提问的 `parentUuid` + 原样重发转录里这条提问的内容。
@@ -436,7 +436,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 5. **文件备份保险箱**（`ccgui\filevault.py`，对付 Q23）：每轮结束、每次换分支之前，把 `file-history\<id>` 里新出现或变了的备份复制到 `<配置目录>\gui\file-vault\<id>\`，记下是哪一轮（这条链上最后一条提问）写的、原来的修改时间。引擎每次要载入一条分支之前（续接、`--rewind-files`），把这条分支自己各轮写的版本连同原修改时间放回 `file-history`。引擎本身不改；别的分支独有的备份不动。删除对话时一起删。
 6. **页面上的事件流**：换分支时后端发一个 `rebase` 事件，并把这之前的事件都丢掉；页面收到后取 `GET /api/sessions/<id>/view`（到新起点为止的转录 + 它对应的事件序号），清屏重画，再接着放这个序号之后的事件。续接、分叉的会话，页面第一次打开时也先取这个视图。
 
-## 19. 思考强度、思考块、回答里的模型名（G7 探针，2026-11-23）
+## 19. 思考强度、思考块、回答里的模型名（2026-11-23）
 
 探针 `gui\g0\g7_probe.py`（Q24–Q28），真引擎 2.1.328 + 一个记录请求的假 Anthropic 服务器，免费、离线；结果 `results\g7_effort.json`。
 
@@ -462,7 +462,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - 转录里这一行只有 `[image, text]`。
 - → 判断"新图片"不能只看最后一条消息。网关改为：模型最后一次回答（assistant）之后的所有消息都算新的。
 
-## 20. MCP 连接器：headersHelper、运行中增删、权限询问（G8 探针，2026-11-23）
+## 20. MCP 连接器：headersHelper、运行中增删、权限询问（2026-11-23）
 
 探针 `gui\g0\g8_probe.py`（Q30–Q35）和 `g8_probe2.py`（Q36），真引擎 2.1.328 + 假模型 + 假 GitHub MCP 服务器（`testkit\fake_mcp.py`，记录每个请求的路径、方法和请求头），免费、离线；结果 `results\g8_mcp.json`、`results\g8_mcp2.json`。
 
@@ -490,7 +490,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 
 **Q35 令牌泄漏扫描**：令牌不在引擎配置目录的任何文件里，也不在 stream-json 输出和 stderr 里。
 
-**Q36 关掉连接器：只有 `mcp_set_servers` 自己加的服务器才删得掉** ⚠️（G8 浏览器核对时发现，`g8_probe2.py` 复现）
+**Q36 关掉连接器：只有 `mcp_set_servers` 自己加的服务器才删得掉** ⚠️（`g8_probe2.py` 复现）
 - 用 `--mcp-config` 在启动时给的服务器，`mcp_set_servers({})` 的应答是 `removed: []`。之后直接调用它的工具，**照样成功**。
 - `mcp_set_servers` 自己加的服务器，再传 `{}` 就会被删掉：之后调用得到 `No such tool available`，不会询问。
 - `mcp_toggle(enabled=false)` 也能关（状态 "disabled"，调用失败），但它会把状态写进引擎配置目录 `.claude.json` 里这个项目的 `disabledMcpServers`，下次启动还生效。不用它。
@@ -510,7 +510,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
   - 网关日志里，这类请求会带 `prompt=uncensored` 标记。
   - 测试：`testkit\test_gateway_prompt.py`（7 项）。
 
-## 22. 本机 stdio MCP 服务器与截图（G9 探针，2026-11-24）
+## 22. 本机 stdio MCP 服务器与截图（2026-11-24）
 
 探针 `g0\g9_probe.py`（真引擎 + 假上游 + `testkit\fake_stdio_mcp.py`，免费），结果在 `g0\results\g9_probe.json`。
 
@@ -520,7 +520,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - Q42：服务器 `initialize` 回的 `instructions` 不进第一段系统提示，而是放在引擎附在末尾的上下文消息里，标题 "# MCP Server Instructions"。模型能看到，电脑操控的规则（先 request_access、不输入密码等）就写在这里。
 - Q43：工具标了 `readOnlyHint` 引擎也照样发权限询问，是否允许完全由 cc-free 的 `policy.py` 决定。
 
-## 23. 斜杠命令、@ 文件、上下文用量、压缩、重命名（G10 探针，2026-11-25）
+## 23. 斜杠命令、@ 文件、上下文用量、压缩、重命名（2026-11-25）
 
 探针 `g0\g10_probe.py`、`g0\g10_probe2.py`（真引擎 + 假上游，免费），结果在 `g0\results\g10_probe.json`、`g10_probe2.json`。
 
@@ -546,7 +546,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 
 - `system/init` 带 `memory_paths: {"auto": "<配置目录>\projects\<项目>\memory\"}`；项目名按 git 根目录算（`E:\cc-free` 下任何子目录 → `E--cc-free`）。记忆文件是带 front matter（`name`、`description`、`metadata.type`）的 `.md`，`MEMORY.md` 是索引，每个新对话都会读。
 - deepseek 在引擎里：明说"记住"会写记忆（先 Glob / ls 看目录，再 Write 文件和 `MEMORY.md`）；随口提到的事不记；回忆时会再读一遍记忆文件（多几次请求）。
-- 引擎的自动整理（`autoDreamEnabled`）要服务端开关 `tengu_onyx_plover`，`CLAUDE_CODE_POST_TURN_MEMORY` 是托管环境内部功能：cc-free 都不用，自己做（DESIGN 9q）。
+- 引擎的自动整理（`autoDreamEnabled`）要服务端开关 `tengu_onyx_plover`，`CLAUDE_CODE_POST_TURN_MEMORY` 是托管环境内部功能：cc-free 都不用，自己做（`ccgui\memory.py`）。
 - 网关管理接口 `POST /_cc/complete`：`{profile, system, user, max_tokens?, json?, purpose?}` → `{ok, text, usage:{in,out}}` 或 `{ok:false, status, error}`（未知档案 404、没 key 401、空或太长 400）。HTTP 状态总是 200，错误看 `ok`。
 
 ## 25. 延迟加载的工具、hook 回调、进程内工具、追加系统提示（h0 探针，2026-11-29）
@@ -582,7 +582,7 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - 引擎把 MCP 的 JSON-RPC 消息包在 `control_request {subtype: "mcp_message", server_name, message}` 里发给后端：`initialize` → `notifications/initialized` → `tools/list` → `tools/call`。后端回 `control_response success`，`response: {mcp_response: <JSON-RPC 回复>}`（通知回 `{"jsonrpc":"2.0","result":{}}`）。
 - `mcp_status` 里显示 `connected`；它的工具同样是延迟加载的；调用前照常来 `can_use_tool` 问一次（后端可以对自己的工具直接放行）；工具结果就是后端给的文字。
 
-**4SAPI 上的 deepseek-v4.1-flash 实测（h0_real，付费，2026-11-29）**：经私有网关的 `/_cc/probe`（`gateway.py --probe`，网关自己读 key），9 次小请求，合计输入 1255 / 输出 294 token；结果 `results\h0_real.json`。
+**4SAPI 上的 deepseek-v4.1-flash 实测（付费，2026-11-29）**：经私有网关的 `/_cc/probe`（`gateway.py --probe`，网关自己读 key），9 次小请求，合计输入 1255 / 输出 294 token。
 - **默认开思考**：不带任何参数，回答里就有 `reasoning_content`，`reasoning_tokens` 32。所以默认档案 `normal` 一直在思考，网关把它转成思考块显示。
 - `reasoning_effort` 生效：low 22、high 38 个思考 token（不带时约等于 high）。
 - `thinking: {type: "disabled"}` 生效：没有 `reasoning_content`，思考 token 0，输入也少了 26 token（开思考时服务商在前面加了说明）。
@@ -608,4 +608,4 @@ python -I -X utf8 E:\cc-free\gui\backend\tests\acceptance_real.py --i-approve-pa
 - **G 项目文件夹在 cc-free 仓库里面、自己没有 .git**（`h5_probe.py G`）：
   - 默认：发给模型的请求里有 cc-free 仓库的 git 快照（"git status at the start of the conversation"、`Current branch:`、最近提交），还有引擎自带的提交和 PR 说明。2.1.332 里由 `includeGitInstructions` 设置（或环境变量 `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS`）控制；`GIT_CEILING_DIRECTORIES` 管不到它。
   - `--settings` 里写 `{"includeGitInstructions": false}`：快照和提交说明都没了，环境里的 `Is a git repository: true` 还在。
-  - cc-free 的做法（DESIGN 9w）：项目在 cc-free 文件夹里、往上到 cc-free 根目录都没有自己的 `.git` 时，`Session._write_settings` 写这个设置，并在 `appendSystemPrompt` 里加一句：项目就是工作目录，上面的文件夹是程序本身，不是任务的一部分。项目有自己的仓库时一切照旧。`cc-free.ps1` 清掉所有 CLAUDE* 环境变量，所以走设置文件，不走环境变量。
+  - cc-free 的做法：项目在 cc-free 文件夹里、往上到 cc-free 根目录都没有自己的 `.git` 时，`Session._write_settings` 写这个设置，并在 `appendSystemPrompt` 里加一句：项目就是工作目录，上面的文件夹是程序本身，不是任务的一部分。项目有自己的仓库时一切照旧。`cc-free.ps1` 清掉所有 CLAUDE* 环境变量，所以走设置文件，不走环境变量。

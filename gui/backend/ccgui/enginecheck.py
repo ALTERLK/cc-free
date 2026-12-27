@@ -1,4 +1,4 @@
-"""The compatibility check of an engine version (DESIGN 9p): what is checked, and how two versions' results are compared.
+"""The compatibility check of an engine version: what is checked, and how two versions' results are compared.
 The runner is gui\\tools\\engine_check.py; everything here is plain functions so the unit tests can hold them.
 
 Free and offline only: the real engine of that version + the real gateway + the scripted fake model (gui\\testkit). The
@@ -165,7 +165,7 @@ def _short(v):
 
 # Step -> (how bad its failure is, the cc-free features it covers, the capability the switch can pause instead).
 # "core": cc-free can not be used without it, so a version failing it is never switched to. "partial": one feature; the
-# version can still be switched to with that feature paused (capabilities.py, DESIGN 9r). A step not listed counts as core.
+# version can still be switched to with that feature paused (capabilities.py). A step not listed counts as core.
 FEATURES = {
     "flags": ("core", "启动引擎", None),
     "help_dump": ("partial", "只作参考（参数列表）", None),
@@ -193,8 +193,8 @@ FEATURES = {
     "g10_probe8": ("partial", "压缩窗口", "context"),
     "g10_probe9": ("partial", "压缩窗口", "context"),
     "sysprompt_probe": ("partial", "模型档案的系统提示", None),
-    "h0_probe": ("partial", "记忆和经验送达、完成前自检、进程内工具（DESIGN 9s）", None),
-    "h5_probe": ("partial", "技能和插件、网页搜索工具（DESIGN 9w）", None),
+    "h0_probe": ("partial", "记忆和经验送达、完成前自检、进程内工具", None),
+    "h5_probe": ("partial", "技能和插件、网页搜索工具", None),
     "e2e_offline": ("core", "整体：窗口后端 + 引擎 + 网关", None),
     "network": ("core", "不连 Anthropic", None),
 }
@@ -426,7 +426,7 @@ def verdict(steps, diffs, missing_flags, baseline_steps=None, compared=True, kin
 # ------------------------------------------------------------------------------------------------ the fix brief
 
 def fix_brief(rep, logs_dir, changelog):
-    """A Markdown brief for whoever adapts cc-free to this version (DESIGN 9r): what failed with the log lines that
+    """A Markdown brief for whoever adapts cc-free to this version: what failed with the log lines that
     matter, the differences cc-free uses, the --help changes, and the rules of the fix."""
     v, b = rep.get("version"), rep.get("baseline")
     lines = ["# 让 cc-free 适配引擎 %s" % v, "",
@@ -458,7 +458,7 @@ def fix_brief(rep, logs_dir, changelog):
     if h.get("added") or h.get("removed"):
         lines += ["## --help 的变化", "", "- 新增：%s" % ("、".join(h.get("added") or []) or "无"),
                   "- 去掉：%s" % ("、".join(h.get("removed") or []) or "无"), ""]
-    lines += ["## 修的规矩（DESIGN 9r）", "",
+    lines += ["## 修的规矩", "",
               "1. 适配代码只放在 `gui\\backend\\ccgui\\compat.py`，按能力分支（引擎有 X 就这样做，否则那样做），不按版本号。",
               "2. 修完两个版本都要检查通过：现在用的 %s 和新的 %s（设置 → 引擎 → 重新检查）。" % (b or "版本", v),
               "3. 给这次的问题加一个探针（`gui\\g0`，加进 `ccgui\\enginecheck.py` 的 PROBES 和 FEATURES），以后每个版本都会查它。",

@@ -1,6 +1,6 @@
-/* Settings dialog (G3, G5, G7). What it changes is either kept in this browser (theme, default model), goes through
- * /api/settings (the engine's own retention of old conversations), /api/permissions* (G5: the default permission mode of new
- * conversations and the remembered "总是允许" rules) or /api/models* (G7: providers, models, the vision model, the default effort
+/* Settings dialog. What it changes is either kept in this browser (theme, default model), goes through
+ * /api/settings (the engine's own retention of old conversations), /api/permissions* (the default permission mode of new
+ * conversations and the remembered "总是允许" rules) or /api/models* (providers, models, the vision model, the default effort
  * and API keys - which are WRITE-ONLY: typed here, saved to a file only the local gateway reads, never shown again). "测试连接"
  * only asks the provider for its model list, which costs nothing.
  *
@@ -48,11 +48,11 @@
   CF.openSettings = function (ctx, focusSection) {
     let data = null, problem = "", loading = true;
     let perm = null, permProblem = "";                 // GET /api/permissions: the "总是允许" rules and the default mode
-    let md = null, mdProblem = "";                     // G7: GET /api/models
+    let md = null, mdProblem = "";                     // GET /api/models
     let cat = null;                                    // the model list fetched from one provider: {pid, rows, q, busy, error}
     let addOpen = "";                                  // "provider" | "model": which add form is open
     const drafts = {};                                 // what was typed into a key box, until it is saved (never shown back)
-    let cn = null, cnProblem = "";                     // G8: GET /api/connectors
+    let cn = null, cnProblem = "";                     // GET /api/connectors
     const cnTest = {};                                 // connector id -> the last 测试连接 result ({busy} while it runs)
     const dlg = CF.dialog({ title: "设置", wide: true, body: null });
     const bodyEl = () => dlg.el.querySelector(".modal-body");
@@ -69,7 +69,7 @@
       render(true);
     }
 
-    /* ---- G7: models and providers ---- */
+    /* ---- models and providers ---- */
     async function modelsPost(what, body, okText) {
       try {
         const r = await CF.api.post("/api/models/" + what, body);
@@ -319,7 +319,7 @@
       ];
     }
 
-    /* ---- G8: connectors (GitHub ...). The token is write-only like the API keys: typed here, saved to the keys folder, never
+    /* ---- connectors (GitHub ...). The token is write-only like the API keys: typed here, saved to the keys folder, never
      * shown again; the engine gets it only through cc-free's own header helper. ---- */
     async function loadConn() {
       try { cn = (await CF.api.get("/api/connectors")).connectors; cnProblem = ""; }
@@ -370,7 +370,7 @@
       "点 Generate token，复制那串以 github_pat_ 开头的令牌，粘到上面的框里保存。不要发到任何对话里。",
     ];
     function connEl(c) {
-      if (c.local) {                                   // G9: computer control - nothing to fill in, only what it does
+      if (c.local) {                                   // computer control - nothing to fill in, only what it does
         return h("div", { class: "prov" },
           h("div", { class: "prov-h" }, CF.iconEl("monitor"), h("span", { class: "prov-n", text: c.name }),
             h("span", { class: "chip " + (c.ready ? "ok" : "warn"), text: c.ready ? "可用" : (c.why ? c.why.split("（")[0] : "这台电脑上用不了") }), h("span", { class: "chip", text: "默认关闭" })),
@@ -616,7 +616,7 @@
       return sec("perm", "权限", ...out);
     }
 
-    /* ---- DESIGN 9t: the auto-mode judge. In 自动, what the rules can not call routine goes to a model first (a fast
+    /* ---- the auto-mode judge. In 自动, what the rules can not call routine goes to a model first (a fast
      * yes / no, a careful second look only for a no); a card only when it keeps saying no or does not answer. ---- */
     let judge = null, judgeProblem = "";
     async function loadJudge() {
@@ -661,7 +661,7 @@
       return sec("judge", "自动模式", ...out);
     }
 
-    /* ---- DESIGN 9u: experience. The seed pack and the per-model notes go into every engine's system prompt; rules learned
+    /* ---- experience. The seed pack and the per-model notes go into every engine's system prompt; rules learned
      * from the user's corrections become active after they come up twice or when adopted here; with each message the
      * memory notes and rules that fit it are delivered; before a turn ends, the finish check asks for a test once. ---- */
     let exp = null, expProblem = "", expPoll = 0, expSeed = false, expEdit = null, expAdd = false;
@@ -812,7 +812,7 @@
       return sec("experience", "经验", ...out);
     }
 
-    /* ---- DESIGN 9v: prompt help. The ✨ button in the composer rewrites a draft; short / vague messages get context. ---- */
+    /* ---- prompt help. The ✨ button in the composer rewrites a draft; short / vague messages get context. ---- */
     let pr = null, prProblem = "";
     async function loadPrompt() {
       try { pr = await CF.api.get("/api/prompt"); prProblem = ""; }
@@ -843,7 +843,7 @@
           + CF.fmtNum(t.tokens_in || 0) + " + " + CF.fmtNum(t.tokens_out || 0) + " tokens"));
     }
 
-    /* ---- DESIGN 9w: skills and plugins. Two steps: 查看 shows what a thing carries (scripts, hooks, MCP servers), then 安装. ---- */
+    /* ---- skills and plugins. Two steps: 查看 shows what a thing carries (scripts, hooks, MCP servers), then 安装. ---- */
     let lib = null, libProblem = "", libRep = null, libBusy = false, libPick = null;
     const libSel = {};                                 // skill name -> checked (kind skills)
     let libSrc = "";
@@ -1039,7 +1039,7 @@
       return sec("library", "技能和插件", ...out);
     }
 
-    /* ---- DESIGN 9w 5d: web search for models whose own WebSearch can not work through the gateway ---- */
+    /* ---- web search for models whose own WebSearch can not work through the gateway ---- */
     let ws = null, wsProblem = "", wsTest = null;
     async function loadWs() {
       try { ws = await CF.api.get("/api/websearch"); wsProblem = ""; }
@@ -1194,7 +1194,7 @@
 
     /* ---- the engine: versions side by side; a new one is installed next to the one in use, checked for free
      * (real engine + fake model) and switched to by itself when the check is clean; anything else waits for you. A version
-     * switched to is on trial (two failed starts in a row: back to the previous one by itself). DESIGN 9p, 9r ---- */
+     * switched to is on trial (two failed starts in a row: back to the previous one by itself). ---- */
     let eg = null, egProblem = "", egLatest = null, egReport = null, egPoll = 0, egBrief = null;
     const EG_STEP = { start: "准备", install: "下载安装（约 400 MB）", baseline: "先检查现在的版本，作为对比基准", check: "检查新版本", switch: "切换" };
     const VERDICT = { pass: ["ok", "通过"], diffs: ["warn", "需要看"], partial: ["warn", "局部没通过"], fail: ["bad", "没通过"] };
@@ -1428,7 +1428,7 @@
       return sec("engine", "引擎（Claude Code）", ...out);
     }
 
-    /* ---- privacy: the engine's internet traffic goes through the gateway's egress guard (DESIGN 9r) ---- */
+    /* ---- privacy: the engine's internet traffic goes through the gateway's egress guard ---- */
     let pv = null;
     async function loadPrivacy() {
       try { pv = await CF.api.get("/api/privacy"); } catch (e) { pv = { error: e.message || "读取失败" }; }

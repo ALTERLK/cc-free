@@ -1,4 +1,4 @@
-"""autojudge.py - DESIGN 9t: auto mode decides for itself, like Claude Code's auto mode.
+"""autojudge.py - auto mode decides for itself, like Claude Code's auto mode.
 
 policy.py stays the first layer: routine work is allowed, irreversible damage and key files are refused, connector writes
 and computer control are asked. What it can not call routine ("uncertain": the web, installs, files outside the project,

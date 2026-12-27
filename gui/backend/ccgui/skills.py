@@ -1,4 +1,4 @@
-"""skills.py - DESIGN 9w (plan phase 5): skills, Claude Code plugins and DSH plugins, from a local folder or a GitHub link.
+"""skills.py - skills, Claude Code plugins and DSH plugins, from a local folder or a GitHub link.
 
 What the engine takes (gui\\g0\\h5_probe.py, PROTOCOL.md 26):
   - a skill folder <config dir>\\skills\\<name>\\SKILL.md is listed and the Skill tool loads it. Installed skills go there;
@@ -222,7 +222,7 @@ def _plugin_mcp(root, manifest):
 
 
 def _inside(root, rel):
-    """root + a path a manifest gives, only when it stays inside root."""
+    """Root + a path a manifest gives, only when it stays inside root."""
     p = os.path.normpath(os.path.join(root, str(rel).replace("${CLAUDE_PLUGIN_ROOT}", "").lstrip("/\\")))
     r = os.path.normpath(root)
     return p if os.path.normcase(p).startswith(os.path.normcase(r) + os.sep) and os.path.isfile(p) else None

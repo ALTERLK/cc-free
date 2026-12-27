@@ -1,7 +1,7 @@
-"""websearch.py - DESIGN 9w 5d: a web search the model can use when the engine's own WebSearch can not work.
+"""websearch.py - a web search the model can use when the engine's own WebSearch can not work.
 
 The engine's WebSearch is a server tool of Anthropic's API: through the gateway's OpenAI conversion it does nothing. With
-a provider on the Anthropic-format protocol (DeepSeek's own endpoint, DESIGN 9s) it is passed on as it is, and the
+a provider on the Anthropic-format protocol (DeepSeek's own endpoint) it is passed on as it is, and the
 provider searches. For every other model cc-free offers mcp__ccfree__web_search (selftools.py) from one of these:
   bocha    博查 (api.bochaai.com, China)          key
   tavily   Tavily (api.tavily.com)                key

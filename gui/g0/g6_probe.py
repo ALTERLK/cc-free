@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""g6_probe.py - G6 probe: editing, retrying, forking, switching branches and rewinding with the engine's own
+"""g6_probe.py - probe: editing, retrying, forking, switching branches and rewinding with the engine's own
 mechanisms (offline, zero cost).
 
 Real Claude Code 2.1.328 + real gateway + the offline fake model (testkit\\harness.py); everything under gui\\testkit\\run.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g6_probe.py
+    python -I -X utf8 gui\\g0\\g6_probe.py
 
 Three turns first (T2 edits a file), then:
 Q0  --resume S, initialize, close without a turn: does a resume alone write anything?

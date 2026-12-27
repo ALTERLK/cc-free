@@ -2,17 +2,17 @@
 out for "uncensored" profiles (also when a turn is moved to such a profile because of a new image), the billing line for
 every profile; the note in prompts\\uncensored.md is added and re-read when it changes.
 
-    python -X utf8 -m unittest test_gateway_prompt -v        (run from E:\\cc-free\\gui\\testkit)
+    python -X utf8 -m unittest test_gateway_prompt -v        (run from gui\\testkit)
 """
 import os
 import shutil
 import time
 import unittest
 
-import test_gateway_g7 as g7
-from test_gateway_g7 import img, text, user
+import test_gateway_providers as tgp
+from test_gateway_providers import img, text, user
 
-# (G7 is not imported by name: the test loader would run all its tests here again)
+# (Providers is not imported by name: the test loader would run all its tests here again)
 
 BILLING = "x-anthropic-billing-header: cc_version=2.1.328.880; cc_entrypoint=sdk-cli;"
 REFUSAL = ("IMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. "
@@ -26,11 +26,11 @@ def engine_system(identity="You are a Claude agent, built on Anthropic's Claude 
 
 
 class PromptTests(unittest.TestCase):
-    setUpClass = g7.G7.__dict__["setUpClass"]
-    tearDownClass = g7.G7.__dict__["tearDownClass"]
-    doc = g7.G7.__dict__["doc"]
-    set_key = g7.G7.__dict__["set_key"]
-    send = g7.G7.send
+    setUpClass = tgp.Providers.__dict__["setUpClass"]
+    tearDownClass = tgp.Providers.__dict__["tearDownClass"]
+    doc = tgp.Providers.__dict__["doc"]
+    set_key = tgp.Providers.__dict__["set_key"]
+    send = tgp.Providers.send
 
     def setUp(self):
         self.A.reset()

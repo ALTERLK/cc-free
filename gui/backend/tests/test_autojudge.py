@@ -1,4 +1,4 @@
-"""DESIGN 9t: the auto-mode judge (autojudge.py) and the injection reminder (hooks.py), against a fake judge model and
+"""The auto-mode judge (autojudge.py) and the injection reminder (hooks.py), against a fake judge model and
 the scripted engine. Free: no gateway, no API."""
 import json
 import os

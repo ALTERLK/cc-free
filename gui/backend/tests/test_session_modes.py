@@ -1,4 +1,4 @@
-"""G5 on the session layer, against the scripted engine: the five modes (auto / skip answered by the policy layer), key
+"""The session layer against the scripted engine: the five modes (auto / skip answered by the policy layer), key
 files refused in every mode, "总是允许" (engine session rules + remembered across reopen), plan approval targets, queued
 messages (withdraw / send now / stop), crash reconnects with a budget, the loop guard, backups + undo, rule reloads."""
 import json

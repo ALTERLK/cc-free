@@ -1,4 +1,4 @@
-/* Design tokens for the cc-free prototype. Warm neutrals + one terracotta accent. Own palette, no third-party fonts or logos. */
+/* Colours, fonts and sizes for the light and dark themes. */
 :root {
   color-scheme: light;
   --bg: #faf9f5;

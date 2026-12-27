@@ -1,5 +1,5 @@
 """Gateway supervision: start the local gateway when its port does not answer, stop it on exit if WE started it.
-G7: GatewayClient talks to the gateway's management interface (/_cc/*: status, model catalog, connection test).
+GatewayClient talks to the gateway's management interface (/_cc/*: status, model catalog, connection test).
 
 Any HTTP answer (even 401 for a missing token) counts as 'up'; only a refused connection means 'down'. The gateway
 reads its own keys (endpoint.env, the keys folder) - this module never does; the management token it reads is a random
@@ -7,7 +7,6 @@ local token the gateway writes at start, not a key."""
 import json
 import os
 import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -49,7 +48,7 @@ class GatewaySupervisor:
         return bool(self.proc) and self.proc.poll() is None
 
     def _egress_problem(self):
-        """None when the running gateway has its egress guard (DESIGN 9r), else a sentence: an older gateway has none,
+        """None when the running gateway has its egress guard, else a sentence: an older gateway has none,
         and cc-free.ps1 then refuses to start an engine."""
         st = GatewayClient(self.cfg).status()
         if st is not None and not (st.get("egress") or {}).get("on"):
@@ -123,7 +122,7 @@ class GatewayError(Exception):
 
 class GatewayClient:
     """The backend's side of the gateway's management interface. The gateway writes {port, token} to the admin file when
-    it starts; an old gateway (before G7) has no such interface."""
+    it starts; an older gateway has no such interface."""
 
     def __init__(self, cfg):
         self.cfg = cfg

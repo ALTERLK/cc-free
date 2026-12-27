@@ -12,7 +12,7 @@
      * hooks.restore(session, text): a message that never reached the model goes back into the input box.
      * hooks.undo(session, tool_id, backup) -> Promise<result | null>: ask, then put a command's files back.
      * hooks.restart(session, button): 重新连接 after the engine stopped.
-     * hooks.branch(session, op, data) -> Promise<bool>: G6 编辑 / 重试 / 回到这里 / ‹ › / 从这里分叉 (app.js asks, then calls branch()). */
+     * hooks.branch(session, op, data) -> Promise<bool>: 编辑 / 重试 / 回到这里 / ‹ › / 从这里分叉 (app.js asks, then calls branch()). */
     constructor(snap, scroller, hooks) {
       this.id = snap.id;
       this.hooks = hooks;
@@ -26,7 +26,7 @@
       this.thread.onUndo = (toolId, b) => (hooks.undo ? hooks.undo(this, toolId, b) : Promise.resolve(null));
       this.thread.onRestore = (text) => { if (hooks.restore) hooks.restore(this, text); };
       this.thread.onBranch = (op, d) => (hooks.branch ? hooks.branch(this, op, d) : Promise.resolve(false));
-      this.baseShown = null;       // G6: the transcript part on screen before the events ({leaf, seq} of snap.base), null: none yet
+      this.baseShown = null;       // the transcript part on screen before the events ({leaf, seq} of snap.base), null: none yet
       this.rebasing = null;        // events that arrived while the new start is being fetched (a rebase)
       this.lastSeq = 0;            // highest persisted event we have shown: where a re-attach continues
       this.stream = null;
@@ -72,7 +72,7 @@
       }
     }
 
-    /* A conversation read back from the engine's transcript (G3): shown read-only, no engine behind it. The first message sent
+    /* A conversation read back from the engine's transcript: shown read-only, no engine behind it. The first message sent
      * resumes it (becomeLive) - the Thread, and so what is on screen, stays the same object. `meta` = /api/history item. */
     static recorded(meta, profile, mode, scroller, hooks) {
       const ls = new LiveSession({ id: meta.id, title: meta.title, cwd: meta.cwd, profile: profile || null, mode: mode || "default",
@@ -109,7 +109,7 @@
     }
 
     /* The backend started an engine for it (POST /api/sessions {resume}): from now on it is an ordinary live session.
-     * redraw: the transcript changed under it (G6 edit / retry on a recorded conversation) - draw it again from its new start. */
+     * redraw: the transcript changed under it (edit / retry on a recorded conversation) - draw it again from its new start. */
     becomeLive(snap, redraw) {
       this.recorded = false;
       this.meta = null;
@@ -124,7 +124,7 @@
       this.attach();
     }
 
-    /* G6: what comes before this session's own events - the transcript's branch up to base.leaf (GET .../view). The event
+    /* what comes before this session's own events - the transcript's branch up to base.leaf (GET .../view). The event
      * stream then continues after view.seq. */
     async loadBase() {
       const view = await CF.api.get("/api/sessions/" + this.id + "/view");
@@ -181,7 +181,7 @@
     attach() {
       if (this.stream || this.recorded || this.gone || this.attaching) return;
       const b = this.snap && this.snap.base;
-      if (b && !this.baseShown) {                        // first look at a conversation that starts from a transcript (G6)
+      if (b && !this.baseShown) {                        // first look at a conversation that starts from a transcript
         this.attaching = true;
         this.link = "connecting";
         this.loadBase().catch(() => { this.baseShown = { leaf: b.leaf, seq: 0 }; })
@@ -290,8 +290,8 @@
           this.hooks.change("pending", this);
           break;
         case "notice": t.note(ev.text || "", ev.level); break;
-        case "command_output": t.commandOutput(ev.text || ""); break;                   // G10
-        case "files": t.fileCards(ev.files || [], this.id); break;                          // G10+: documents the turn made
+        case "command_output": t.commandOutput(ev.text || ""); break;
+        case "files": t.fileCards(ev.files || [], this.id); break;                          // documents the turn made
         case "compact": t.compact(ev); if (ev.state === "boundary") this.hooks.change("context", this); break;
         case "mode":
           this.mode = ev.mode;
@@ -317,7 +317,7 @@
           this.pending.clear();
           t.done(ev);
           this.hooks.change("pending", this);
-          if (!ev.hist && ev.seq) { this.doneAt = ev.t || 0; this.hooks.change("done", this); }   // G10: the context ring, a notification
+          if (!ev.hist && ev.seq) { this.doneAt = ev.t || 0; this.hooks.change("done", this); }   // the context ring, a notification
           break;
         case "error":
           this.error = ev.text;
@@ -334,7 +334,7 @@
     url(action) { return "/api/sessions/" + this.id + "/" + action; }
     send(text, images) {
       const body = { text, client_id: CF.uuid() };
-      if (images && images.length) body.images = images;          // G7: [{media_type, data, thumb}]
+      if (images && images.length) body.images = images;          // [{media_type, data, thumb}]
       return CF.api.postRetry(this.url("message"), body);
     }
     permission(rid, body) { return CF.api.postRetry(this.url("permission"), Object.assign({ rid }, body)); }
@@ -344,7 +344,7 @@
     setEffort(effort) { return CF.api.postRetry(this.url("effort"), { effort }); }
     setConnectors(connectors) { return CF.api.postRetry(this.url("connectors"), { connectors }); }
     undo(toolId) { return CF.api.postRetry(this.url("undo"), { tool_id: toolId }); }
-    /* G6 (POST /api/branch/<id>/<op>): switch | edit | retry | rewind | rewind_preview | fork */
+    /* POST /api/branch/<id>/<op>: switch | edit | retry | rewind | rewind_preview | fork */
     branch(op, body) { return CF.api.postRetry("/api/branch/" + this.id + "/" + op, body || {}); }
 
     /* 撤回 / 立即发送 a queued message. A withdrawn one goes back into the input box (it never reached the model). */

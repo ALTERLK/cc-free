@@ -1,4 +1,4 @@
-"""G7: model management - providers, models (= profiles), the vision model and the default effort, all in profiles.json;
+"""Model management - providers, models (= profiles), the vision model and the default effort, all in profiles.json;
 one key per provider in <config dir>\\keys\\<provider>.key.
 
 Keys are WRITE-ONLY here: this module writes or deletes a key file and checks whether one exists, and never reads one back
@@ -30,7 +30,7 @@ PRESETS = {
     "anonrouter": {"name": "AnonRouter", "base_url": "https://api.anonrouter.ai/v1",
                    "note": "key 要在 AnonRouter 后台打开「兼容模式」才能用在这里（OpenAI 兼容接口）。模型目录是公开的，不用 key 也能拉取。",
                    "site": "https://anonrouter.ai"},
-    # DESIGN 9s 1d: DeepSeek's own Anthropic-format endpoint - thinking, deferred tools and caching are native there
+    # DeepSeek's own Anthropic-format endpoint - thinking, deferred tools and caching are native there
     # (PROTOCOL.md 25: 4SAPI also takes /messages but drops the thinking, so it stays on the OpenAI format)
     "deepseek": {"name": "DeepSeek 官方", "base_url": "https://api.deepseek.com/anthropic", "protocol": "anthropic",
                  "note": "DeepSeek 官方的 Anthropic 兼容接口：思考、提示缓存都是原生的，不经格式转换。key 在 platform.deepseek.com 申请。",
@@ -134,7 +134,7 @@ class ModelConfig:
         return os.path.join(self.keys_dir, pid + ".key")
 
     def protocol_of(self, pid):
-        """DESIGN 9w: "anthropic" when this provider takes Anthropic's format as it is (9s), else "openai"."""
+        """"anthropic" when this provider takes Anthropic's format as it is, else "openai"."""
         p = (self.load().get("providers") or {}).get(str(pid or "").lower())
         return "anthropic" if isinstance(p, dict) and p.get("protocol") == "anthropic" else "openai"
 
@@ -213,7 +213,7 @@ class ModelConfig:
     # ---- changes
     def set_provider(self, pid, name=None, base_url=None, preset=None, protocol=None):
         """Add or change a provider. -> {"key_removed": bool}. A new host drops the old key. protocol: "openai" (default) or
-        "anthropic" (DESIGN 9s: the gateway forwards Anthropic's format as it is)."""
+        "anthropic" (the gateway forwards Anthropic's format as it is)."""
         if protocol is not None and protocol not in PROTOCOLS:
             raise ModelError("bad_protocol", "接口格式只能是 OpenAI 兼容或 Anthropic 原生")
         if preset:

@@ -1,4 +1,4 @@
-"""G7: model management (modelcfg.py + /api/models*), keys that are only ever written, the effort level of a conversation
+"""Model management (modelcfg.py + /api/models*), keys that are only ever written, the effort level of a conversation
 (--effort, apply_flag_settings) and the 'via' note for an answer the vision model gave."""
 import json
 import os
@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import ServerEnv, is_, until  # noqa: E402
-from ccgui.modelcfg import GLM_PROFILE, ModelConfig, ModelError  # noqa: E402
+from ccgui.modelcfg import GLM_PROFILE, ModelError  # noqa: E402
 from ccgui.translate import Translator  # noqa: E402
 
 KEY = "ar_test_0123456789abcdef"            # a made-up key shape for tests
@@ -186,7 +186,7 @@ class Routes(unittest.TestCase):
         self.env.close()
 
     def test_deepseek_preset_is_a_native_provider_with_its_model(self):
-        """DESIGN 9s 1d: the DeepSeek preset speaks Anthropic's format; its model takes the family defaults."""
+        """The DeepSeek preset speaks Anthropic's format; its model takes the family defaults."""
         st, v = self.api.post("/api/models/provider", {"preset": "deepseek", "with_model": True})
         self.assertEqual(st, 200, v)
         pv = [p for p in v["providers"] if p["id"] == "deepseek"][0]
@@ -265,7 +265,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(snap["effort"], "xhigh")
 
     def test_thinking_off_for_a_model_that_can_and_refused_otherwise(self):
-        """DESIGN 9s: "不思考" = set_max_thinking_tokens 0 (PROTOCOL.md 25), before any message at launch; back on with a level."""
+        """"不思考" = set_max_thinking_tokens 0 (PROTOCOL.md 25), before any message at launch; back on with a level."""
         self.env.write_profiles({"default": "ds", "profiles": {
             "ds": {"name": "DeepSeek", "upstream": "default", "model": "deepseek-v4.1-flash"},
             "normal": {"name": "普通模型", "upstream": "default", "model": "m1"}}})
@@ -314,7 +314,7 @@ THUMB = "data:image/png;base64," + PNG1
 
 
 class Images(unittest.TestCase):
-    """G7: pictures pasted into the box go to the engine as image blocks before the text; the bubble gets the thumbnails."""
+    """Pictures pasted into the box go to the engine as image blocks before the text; the bubble gets the thumbnails."""
 
     def setUp(self):
         self.env = ServerEnv()

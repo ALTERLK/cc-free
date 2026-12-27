@@ -9,7 +9,7 @@ Nothing outside <config home> is touched, and links / junctions are never follow
 The transcript is turned into the same display events a live session produces (translate.Translator does the tool-result
 work), so one front-end view shows both.
 
-G6: a transcript is a tree (every version of the conversation is in it, PROTOCOL.md section 18). read_tree() finds the
+a transcript is a tree (every version of the conversation is in it, PROTOCOL.md section 18). read_tree() finds the
 branch the engine would continue (the current leaf), the path to it, and the versions of each of your messages; the view,
 the export, the title and the counts follow that path, the search covers every branch. The one line cc-free ever appends
 to a transcript is the engine's own explicit checkpoint (branches.append_checkpoint), through History.checkpoint.
@@ -32,7 +32,7 @@ LINE_PREFIX = b'{"parentUuid"'            # conversation lines; the rest (queue-
 CHECKPOINT_TAG = b'"type":"last-prompt"'
 SNAPSHOT_TAG = b'"type":"file-history-snapshot"'
 TURN_START = ("prompt", "task", "command")   # rows that begin a turn: your message, the engine's own (a background task
-                                             # ended), or a slash command you typed (G10)
+                                             # ended), or a slash command you typed
 FILE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell")
 MISSING = object()
@@ -117,10 +117,10 @@ def classify_user(d):
     if text.lstrip().startswith(("<command-name>", "<command-message>")):
         cmd = command_text(text)
         if cmd:
-            return "command", cmd                   # G10: a slash command you typed ("/compact", "/rename 名字")
+            return "command", cmd                   # a slash command you typed ("/compact", "/rename 名字")
     if text.lstrip().startswith(HIDDEN_PREFIXES):
         return "hidden", None
-    if not text.strip() and not _images(d):         # G7: a message that is only pictures is still a question
+    if not text.strip() and not _images(d):         # a message that is only pictures is still a question
         return "hidden", None
     return "prompt", text
 
@@ -179,7 +179,7 @@ def _open_lines(path):
             yield raw
 
 
-# ---- the tree of one transcript (G6) -----------------------------------------------------------------------
+# ---- the tree of one transcript -----------------------------------------------------------------------
 class Row:
     """One conversation row: uuid, display parent (parentUuid; across a compaction boundary its logicalParentUuid), kind
     (classify_user's for 'user' rows, else the row type), msg (a user / assistant row), i (file order), off (byte offset of
@@ -271,7 +271,7 @@ class Tree:
         return self.order[r.i - 1] if r.i > 0 else None
 
     def chain(self, leaf):
-        """uuids from the start down to `leaf`, parent by parent."""
+        """Uuids from the start down to `leaf`, parent by parent."""
         out, seen, u = [], set(), leaf
         while u is not None and u in self.rows and u not in seen:
             seen.add(u)
@@ -516,7 +516,7 @@ def scan_transcript(path):
                 model = msg.get("model") or d.get("requestedModel")
                 if isinstance(model, str) and model and not model.startswith("<"):
                     rec["model"] = model
-                    ms = rec.setdefault("models", [])         # G7: every model that answered, the latest last
+                    ms = rec.setdefault("models", [])         # every model that answered, the latest last
                     if model in ms:
                         ms.remove(model)
                     ms.append(model)
@@ -627,7 +627,7 @@ def convert_path(path, tree, uuids, versions=True):
                 imgs = (e.get("out") or {}).get("images") if isinstance(e.get("out"), dict) else None
                 e["out"] = clip_deep(e.get("out"), SHOW_CLIP)
                 if imgs and isinstance(e["out"], dict):
-                    e["out"]["images"] = imgs          # G9 thumbnails: small already, never cut
+                    e["out"]["images"] = imgs          # thumbnails: small already, never cut
             elif e["type"] == "task" and e.get("tool_id"):
                 if e.get("status") == "running":
                     bg_open[e["tool_id"]] = e
@@ -749,7 +749,7 @@ def to_markdown(meta, events, now=None):
             out += ["> %s" % str(e.get("text") or "").replace("\n", " "), ""]
         elif t == "error":
             out += ["> 出错：%s" % str(e.get("text") or "").replace("\n", " "), ""]
-        elif t == "command_output":                     # G10: what a slash command printed
+        elif t == "command_output":                     # what a slash command printed
             flush()
             out += ["```text", str(e.get("text") or "").replace("```", "ˋˋˋ"), "```", ""]
         elif t == "compact" and e.get("state") == "boundary":
@@ -803,7 +803,7 @@ class History:
         self.projects = os.path.join(self.home, "projects")
         self._cache = {}                 # transcript path -> ((mtime_ns, size), record)
         self._lock = threading.RLock()
-        self.names = None                # G10: () -> {id: the name you gave it in cc-free} (sidebar.py); wins over the engine's
+        self.names = None                # () -> {id: the name you gave it in cc-free} (sidebar.py); wins over the engine's
 
     # -- listing ---------------------------------------------------------------------------------------------
     def _walk(self):

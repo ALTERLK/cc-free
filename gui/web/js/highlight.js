@@ -1,5 +1,5 @@
 /* Tiny syntax highlighter (single regex per language, first match wins; output is escaped).
- * Adapted from keelson's highlight.js (same author, MIT) into a classic script so the prototype opens from file://. */
+ * Adapted from keelson's highlight.js (same author, MIT) into a classic script. */
 (function () {
   "use strict";
   const CF = (window.CF = window.CF || {});

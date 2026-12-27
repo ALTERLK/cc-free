@@ -129,7 +129,7 @@ def _thumb_sips(b64, width=480):
 
 
 def _thumb(b64, width=480):
-    """A small JPEG (data URL) of one picture a tool returned (G9: computer-control screenshots), for the page."""
+    """A small JPEG (data URL) of one picture a tool returned (computer-control screenshots), for the page."""
     try:
         from PIL import Image  # noqa: F401
     except ImportError:
@@ -214,17 +214,17 @@ class Translator:
         self.bg = {}                    # task id -> description, for tasks running in the background
         self.bg_tools = set()           # the tool calls that started background tasks (their sub-agents' calls are not counted)
         self.bg_done = []               # ... the ones that ended since the last turn began (what an auto turn answers)
-        self.expect_model = None        # G7: the profile id the engine runs as; an answer from another one gets a 'via' note
-        self.namer = None               # G7: profile id -> display name (None when unknown)
+        self.expect_model = None        # the profile id the engine runs as; an answer from another one gets a 'via' note
+        self.namer = None               # profile id -> display name (None when unknown)
         self.via_seen = set()
-        self.turn_said = False          # G10: the main agent wrote text this turn (else a command's output is shown)
+        self.turn_said = False          # the main agent wrote text this turn (else a command's output is shown)
 
     def feed(self, ev):
         t = ev.get("type")
         parent = ev.get("parent_tool_use_id")
         pre = []
         if t == "assistant" and not parent and self.turn_open == "init" and (ev.get("message") or {}).get("model") == "<synthetic>":
-            # G10: a slash command that ran in the engine itself (/context, /rename, /cost ...): no echo, one made-up answer
+            # a slash command that ran in the engine itself (/context, /rename, /cost ...): no echo, one made-up answer
             # holding its output (g10_probe5). It is the command's output, not the model's answer, and not an automatic turn.
             self.turn_open = "user"
             self.turn_said = True
@@ -285,7 +285,7 @@ class Translator:
             out += self._mode(ev.get("permissionMode"))
         elif st == "status":
             out += self._mode(ev.get("permissionMode"))
-            if ev.get("status") == "compacting":                      # G10 (PROTOCOL.md 23)
+            if ev.get("status") == "compacting":                      # PROTOCOL.md 23
                 out.append({"type": "compact", "state": "running"})
             elif ev.get("compact_result"):
                 ok = ev.get("compact_result") == "success"
@@ -342,7 +342,7 @@ class Translator:
         mid = msg.get("id")
         out = []
         who = msg.get("model")
-        # G7: the gateway sends a turn with new images to the vision model and says so in the answer's model name
+        # the gateway sends a turn with new images to the vision model and says so in the answer's model name
         if who and self.expect_model and who != self.expect_model and mid not in self.via_seen and self.namer:
             name = self.namer(who)
             if name:
@@ -419,7 +419,7 @@ class Translator:
         said, self.turn_said = self.turn_said, False
         res = ev.get("result")
         if not parent and ok and not said and isinstance(res, str) and res.strip():
-            # G10: a slash command that ran in the engine itself (/context, /rename, a skill...): its output is the result
+            # a slash command that ran in the engine itself (/context, /rename, a skill...): its output is the result
             pre.append({"type": "command_output", "text": clip(res)})
         usage = ev.get("usage") or {}
         d = {"type": "done", "ok": ok, "reason": ev.get("terminal_reason"), "ms": ev.get("duration_ms"),

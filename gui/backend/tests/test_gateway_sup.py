@@ -131,7 +131,7 @@ class Supervising(Case):
         with open(marker, encoding="utf-8") as f:
             got = f.read()
         self.assertTrue(got.startswith("--port %d --profiles x.json --keys-dir " % self.port), got)
-        self.assertIn(" --admin-file ", got, "G7: the keys folder and the admin file are always named")
+        self.assertIn(" --admin-file ", got, "the keys folder and the admin file are always named")
 
     def test_missing_script(self):
         s = self.sup(script=os.path.join(self.root, "nope.py"))

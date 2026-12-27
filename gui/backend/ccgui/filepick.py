@@ -1,4 +1,4 @@
-"""G10: the "@" file picker - files and folders under a conversation's working folder, matched by what you typed.
+"""The "@" file picker - files and folders under a conversation's working folder, matched by what you typed.
 
 The engine reads an "@path" itself before the model runs and honours the key-file deny rules (PROTOCOL.md 23, Q50);
 this list still never offers key-like files, and it skips folders nobody wants to mention (.git, node_modules ...).

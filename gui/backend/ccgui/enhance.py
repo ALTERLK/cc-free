@@ -1,4 +1,4 @@
-"""enhance.py - DESIGN 9v: help a rough request become a good one (plan phase 4).
+"""enhance.py - help a rough request become a good one.
 
 Two parts:
   * 4a "优化" (the ✨ button in the composer): a cheap model (the memory helper's) rewrites the draft into a clear,

@@ -1,4 +1,4 @@
-"""G6: keeps every version of the engine's file backups, so 恢复文件 stays right after a conversation got versions.
+"""Keeps every version of the engine's file backups, so 恢复文件 stays right after a conversation got versions.
 
 The engine (2.1.328) keeps a session's file backups in <config dir>\\file-history\\<session>\\<hash>@v<N> and numbers them
 from what the branch it loaded knows. After 编辑 / 重试 / 切换版本 / 回到这里 it loads another branch and may start again
@@ -39,7 +39,7 @@ def _stat(path):
 
 
 def prompts_on(tree, leaf=None):
-    """uuids of your messages on the branch ending at `leaf` (None: the current one), oldest first."""
+    """Uuids of your messages on the branch ending at `leaf` (None: the current one), oldest first."""
     if tree is None:
         return []
     p = tree.path(leaf) if leaf is not None else tree.path()

@@ -28,12 +28,12 @@
     hist: { all: [], res: [], resQ: null, resTotal: 0, allSig: "", resSig: "", err: "", loaded: false, ver: 0, at: 0, sig: "" },   // GET /api/history
     shown: 150,                     // how many history rows the sidebar renders (more on request)
     resuming: "", opening: "",      // id of the recorded conversation being continued / being opened
-    pview: "changes",               // what the right panel shows: changes (改动) | activity (进度) | context (上下文, G10)
-    att: [],                        // attachments in the box shown now: long pastes and text files {kind, name, text}, pictures (G7)
+    pview: "changes",               // what the right panel shows: changes (改动) | activity (进度) | context (上下文)
+    att: [],                        // attachments in the box shown now: long pastes and text files {kind, name, text}, pictures
     ph: -1, phDraft: "", phText: "", // ↑ / ↓ through what you sent before: position, the box before, the text shown
-    ctx: new Map(),                 // G10: id -> {data, at, err} - the context usage (GET /api/sessions/<id>/context)
-    unread: new Set(),              // G10: conversations that finished while you were looking elsewhere
-    pins: new Map(),                // G10: id -> epoch ms it was pinned (置顶), from /api/state and /api/history
+    ctx: new Map(),                 // id -> {data, at, err} - the context usage (GET /api/sessions/<id>/context)
+    unread: new Set(),              // conversations that finished while you were looking elsewhere
+    pins: new Map(),                // id -> epoch ms it was pinned (置顶), from /api/state and /api/history
   };
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const HIST_STEP = 200;
@@ -71,7 +71,7 @@
     closePop();
     const el = h("div", { class: "pop" + (o.cls ? " " + o.cls : ""), role: "menu" });
     let box = null;
-    if (o.search) {                                    // G7: type to filter (the model menu with many models)
+    if (o.search) {                                    // type to filter (the model menu with many models)
       box = h("input", { class: "pop-q", type: "search", placeholder: o.search, "aria-label": o.search, autocomplete: "off" });
       el.append(box);
       box.addEventListener("input", () => {
@@ -89,7 +89,7 @@
       if (it === "sep") { el.append(h("div", { class: "sep" })); return; }
       if (it.hd) { el.append(h("div", { class: "hd" + (it.grp ? " grp" : ""), text: it.hd })); return; }
       if (it.note) { el.append(h("div", { class: "pop-note", text: it.note })); return; }
-      if (it.el) { el.append(it.el); return; }                                          // G10: the context details
+      if (it.el) { el.append(it.el); return; }                                          // the context details
       const radio = it.chk != null;
       const b = h("button", { class: "opt" + (it.cls ? " " + it.cls : ""), type: "button", disabled: !!it.disabled,
         role: radio ? "menuitemradio" : "menuitem", "aria-checked": radio ? String(!!it.chk) : null },
@@ -150,9 +150,9 @@
     CF.iconEl("ghost"), h("span", { class: "lbl", text: "无痕" }));
   const btnModel = h("button", { class: "pill", type: "button", "aria-label": "模型" });
   const btnEffort = h("button", { class: "pill effort", type: "button", "aria-label": "思考强度" });
-  const btnCtx = h("button", { class: "pill ctx", type: "button", "aria-label": "上下文用量", hidden: true });      // G10
+  const btnCtx = h("button", { class: "pill ctx", type: "button", "aria-label": "上下文用量", hidden: true });
   const btnSend = h("button", { class: "send", type: "button", "aria-label": "发送" });
-  /* DESIGN 9v: ✨ = a cheap model rewrites the draft with the conversation, the project's files and the memory; the result
+  /* ✨ = a cheap model rewrites the draft with the conversation, the project's files and the memory; the result
    * goes back into the box for the user to check (撤销 puts the draft back). Ctrl+Shift+E does the same. */
   const btnEnh = h("button", { class: "pill enh", type: "button", "aria-label": "优化这条消息", hidden: true,
     title: CF.os("优化这条消息：按对话、项目文件和记忆把它写得更具体（Ctrl+Shift+E，用记忆助手的模型，约几千 token）") }, CF.iconEl("sparkle"));
@@ -169,13 +169,13 @@
   const hint = h("div", { class: "hint" });
   const attachRow = h("div", { class: "attach", hidden: true });
   const fileIn = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
-  /* G8: the "+" menu - add a file or picture, switch connectors (GitHub ...) on / off for this conversation */
+  /* the "+" menu - add a file or picture, switch connectors (GitHub ...) on / off for this conversation */
   const btnClip = h("button", { class: "pill clip", type: "button", "aria-label": "添加文件、图片或连接器", "aria-haspopup": "menu" });
   const composer = h("div", { class: "composer" }, restartBar, skipBar, banner, enhBar, attachRow, input,
     h("div", { class: "cbar" }, h("div", { class: "l" }, btnClip, btnMode, btnIncog), h("div", { class: "r" }, btnCtx, btnEnh, btnModel, btnEffort, btnSend)), fileIn);
   const composerWrap = h("div", { class: "composer-wrap" }, btnJump, composer, hint);
 
-  /* ---------- G10: "/" commands and "@" files - a list above the box while typing (the caret stays in the box) ---------- */
+  /* ---------- "/" commands and "@" files - a list above the box while typing (the caret stays in the box) ---------- */
   /* What the menu offers, in this order. gui = cc-free does it itself (send() catches it); model = it makes the model work (costs
    * tokens). Other commands of the engine are not listed but still work when typed; the engine's skills are listed after these. */
   const CMD_INFO = {
@@ -396,7 +396,7 @@
     return false;
   }
 
-  /* ---------- G10: your names and pins (置顶) - kept by cc-free (~\.cc-free\gui\sidebar.json), the transcripts stay as they are ---------- */
+  /* ---------- your names and pins (置顶) - kept by cc-free (~\.cc-free\gui\sidebar.json), the transcripts stay as they are ---------- */
   const pinnedOf = (id) => S.pins.get(id) || 0;
   function notePins(items) { (items || []).forEach((x) => { if (x && x.id) { if (x.pinned) S.pins.set(x.id, x.pinned); else S.pins.delete(x.id); } }); }
   async function nameConv(id, body) {
@@ -433,7 +433,7 @@
     ], { place: "bottom", align: "right" });
   }
 
-  /* ---------- G10: how full the context is - a ring next to the model pill; a click shows the parts and 立即压缩 ---------- */
+  /* ---------- how full the context is - a ring next to the model pill; a click shows the parts and 立即压缩 ---------- */
   const CAT_NAME = { system_prompt: "系统提示", system_tools: "系统工具", system_tools_deferred: "按需加载的工具", mcp_tools: "连接器工具",
     custom_agents: "自定义代理", memory_files: "记忆文件（CLAUDE.md）", skills: "技能", messages: "对话消息",
     autocompact_buffer: "自动压缩预留", free_space: "剩余空间" };
@@ -475,7 +475,7 @@
   }
   btnCtx.addEventListener("click", () => togglePanel("context"));
 
-  /* ---------- G10+: file preview (the right panel's 预览 view) - Word / Excel / PowerPoint as HTML from the backend,
+  /* ---------- file preview (the right panel's 预览 view) - Word / Excel / PowerPoint as HTML from the backend,
    * PDF / pictures / web pages shown by the browser itself (a web page sandboxed), Markdown / CSV / text drawn here ---------- */
   let pvSig = "";
   const pvUrl = (what, pv) => "/api/sessions/" + pv.sid + "/" + what + "?path=" + encodeURIComponent(pv.path);
@@ -656,7 +656,7 @@
     try { await ls.send("/compact", []); } catch (e) { CF.toast(e.message || "压缩没有开始"); }
   }
 
-  /* ---------- G10: system notifications (the window is not in front) and 已完成未读 ---------- */
+  /* ---------- system notifications (the window is not in front) and 已完成未读 ---------- */
   const notifyOn = () => CF.store.get("notify", "on") !== "off";
   let askedNotify = false;
   function askNotify() {                                     // from a click / Enter: Edge asks once whether cc-free may notify
@@ -752,7 +752,7 @@
   function renderAttach() {
     attachRow.hidden = !S.att.length;
     attachRow.replaceChildren(...S.att.map((a) => {
-      if (a.kind === "image") {                       // G7: a thumbnail card
+      if (a.kind === "image") {                       // a thumbnail card
         const x = h("button", { class: "att-x", type: "button", title: "移除", "aria-label": "移除 " + a.name }, CF.iconEl("x"));
         x.addEventListener("click", () => { setAtt(S.att.filter((b) => b !== a)); if (!narrow.matches) input.focus({ preventScroll: true }); });
         return h("div", { class: "att img", title: a.name + " · " + a.w + "×" + a.h + " · " + CF.fmtBytes(a.size) },
@@ -829,7 +829,7 @@
     if (!conns.length) items.push({ note: "还没有可用的连接器" });
     conns.forEach((c) => {
       const isOn = c.ready && on.includes(c.id);
-      if (c.local) {                                   // G9: computer control
+      if (c.local) {                                   // computer control
         items.push({ t: c.name, icon: "monitor", chk: isOn, disabled: !c.ready,
           d: !c.ready ? (c.why || "这台电脑上用不了") : isOn ? "已打开 · 只在你授权的应用里点击和打字 · " + (c.stop || CF.os("Ctrl+Alt+Q")) + " 停止" : "已关闭 · 让助手看屏幕、点击和打字",
           on: () => toggleConn(c) });
@@ -842,7 +842,7 @@
     items.push("sep", { t: "管理连接器…", icon: "key", on: () => openSettings("connectors") });
     openPop(btnClip, items, { place: "top", cls: "plus" });
   });
-  /* G8: connectors. An open conversation has its own (snapshot / events); a new one starts with the ones marked "新对话默认打开"
+  /* connectors. An open conversation has its own (snapshot / events); a new one starts with the ones marked "新对话默认打开"
    * in Settings unless changed here first; a conversation read back from disk takes its choice along when it resumes. */
   function connList() { return (S.st && S.st.connectors) || []; }
   function defaultConns() { return connList().filter((c) => c.ready && c.default_on).map((c) => c.id); }
@@ -852,7 +852,7 @@
     const l = ls ? (Array.isArray(ls.connectors) ? ls.connectors : defaultConns()) : (S.conns || defaultConns());
     return l.filter((x) => ready.has(x));
   }
-  /* G9: switching computer control on asks first, every time */
+  /* switching computer control on asks first, every time */
   function computerOk() {
     return CF.confirm({
       title: "打开电脑操控？",
@@ -901,7 +901,7 @@
     if (!got.length) Array.from(e.dataTransfer.files || []).forEach((f) => got.push({ f, dir: false }));
     dropFiles(got);
   });
-  /* G10: a dropped file becomes "@path" when the backend finds it on disk (the browser never tells where a file is: it is
+  /* a dropped file becomes "@path" when the backend finds it on disk (the browser never tells where a file is: it is
    * looked for by name + size + time, in the project, then Desktop / Downloads / Documents). Pictures stay pictures; what is
    * not found is added as an attachment like before. */
   const isPicture = (f) => /^image\//.test(f.type) && f.type !== "image/svg+xml";
@@ -1002,7 +1002,7 @@
     return ps.find((p) => p.id === S.profile) || ps[0] || { id: "", name: "（没有可用的模型档案）" };
   }
   const curMode = () => { const ls = act(); return ls ? ls.mode : S.mode; };
-  /* G7: the conversation's own effort level; a new one starts with the level picked on the start page (or Settings' default) */
+  /* the conversation's own effort level; a new one starts with the level picked on the start page (or Settings' default) */
   function curEffort() {
     const ls = act();
     const e = ls ? (ls.effort || CF.effortOf(ls.id)) : S.effort;
@@ -1107,13 +1107,13 @@
   input.addEventListener("click", () => sugCheck());
   input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) sugClose(); }, 0));
   input.addEventListener("keydown", (e) => {
-    if (sugKey(e)) return;                                                    // G10: the "/" / "@" list has the arrows, Enter, Tab, Esc
+    if (sugKey(e)) return;                                                    // the "/" / "@" list has the arrows, Enter, Tab, Esc
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && phKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
   });
   btnSend.addEventListener("click", () => { const ls = act(); if (ls && ls.busy && !input.value.trim() && !S.att.length) stop(); else send(); });
 
-  /* ---------- DESIGN 9v: 优化 (rewrite the draft) ---------- */
+  /* ---------- 优化 (rewrite the draft) ---------- */
   let enhPrev = null;                                    // {before, after}: what 撤销 puts back while the box still holds `after`
   function enhHide() { enhBar.hidden = true; enhPrev = null; }
   async function enhance() {
@@ -1357,7 +1357,7 @@
     } catch (e) { CF.toast(e.message || "切换失败"); }
   }
 
-  /* G7: can a picture be sent now? "" = yes, else why not. The current model sees it itself, or the vision model of
+  /* can a picture be sent now? "" = yes, else why not. The current model sees it itself, or the vision model of
    * Settings (the gateway hands that turn to it) */
   function seeWhyNot() {
     const p = curProfile();
@@ -1381,7 +1381,7 @@
     askNotify();
     sugClose();
     const cm = !att.length && /^\/([a-z][\w-]*)(?:\s+([\s\S]*))?$/i.exec(typed);
-    if (cm && guiCommand(cm[1].toLowerCase(), (cm[2] || "").trim(), typed)) return;      // G10: /clear /rename /model /effort
+    if (cm && guiCommand(cm[1].toLowerCase(), (cm[2] || "").trim(), typed)) return;      // /clear /rename /model /effort
     const imgs = imagesOf(att);
     if (imgs.length && seeWhyNot()) { CF.toast(seeWhyNot()); return; }
     const text = withAttachments(typed, att);
@@ -1500,7 +1500,7 @@
     scheduleHistory(300);
   }
 
-  /* ---------- G6: versions of a conversation (编辑 / 重试 / 回到这里 / ‹ › / 从这里分叉) ---------- */
+  /* ---------- versions of a conversation (编辑 / 重试 / 回到这里 / ‹ › / 从这里分叉) ---------- */
   const OP_NAME = { edit: "编辑", retry: "重试", rewind: "回到这里", switch: "切换版本", fork: "分叉" };
   const modeFor = (ls) => (ls.mode === "skip" ? "default" : ls.mode) || undefined;     // 跳过权限确认 is confirmed again, never carried over
 
@@ -1690,7 +1690,7 @@
     ls.thread.visible = true;
     ls.attach();
     showNothingScrolled(ls);
-    S.unread.delete(id);                                                // G10: seen now
+    S.unread.delete(id);                                                // seen now
     if (!ls.recorded && !S.ctx.has(id)) ctxSoon(ls, 0);
     if (narrow.matches) closeSidebar();
     renderAll();
@@ -1792,7 +1792,7 @@
         else if (ls) {
           const was = ls.busy;
           ls.apply(snap);
-          if (!ls.stream) {                                                        // G10: in the background only the poll sees it
+          if (!ls.stream) {                                                        // in the background only the poll sees it
             if (was && !ls.busy && !ls.ended) noteFinished(ls);
             noteAttention(ls);
           }
@@ -1935,7 +1935,7 @@
         : S.unread.has(s.id) ? h("span", { class: "unread", title: "已完成，还没看" }) : null,
       h("button", { class: "x", type: "button", title: "关闭这个会话", "aria-label": "关闭这个会话" }, CF.iconEl("x")));
     el.addEventListener("click", (e) => { if (e.target.closest(".x")) { e.stopPropagation(); closeSession(s); } else openSession(s.id); });
-    el.addEventListener("contextmenu", (e) => { e.preventDefault(); liveMenu(el, s); });                 // G10
+    el.addEventListener("contextmenu", (e) => { e.preventDefault(); liveMenu(el, s); });
     el.addEventListener("dblclick", (e) => { if (e.target.closest(".t")) { e.preventDefault(); renameDialog(s.id, s.title); } });
     el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); openSession(s.id); } });
     return el;
@@ -1972,7 +1972,7 @@
     el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); go(); } });
     kebab.addEventListener("click", (e) => { e.stopPropagation(); histMenu(kebab, it); });
     el.addEventListener("contextmenu", (e) => { e.preventDefault(); histMenu(kebab, it); });
-    el.addEventListener("dblclick", (e) => { if (e.target.closest(".t")) { e.preventDefault(); renameDialog(it.id, it.title); } });     // G10
+    el.addEventListener("dblclick", (e) => { if (e.target.closest(".t")) { e.preventDefault(); renameDialog(it.id, it.title); } });
     return el;
   }
   function moreBtn(n) {
@@ -1999,7 +1999,7 @@
     }
     if (!q) {
       const openIds = new Set(live.map((s) => s.id));
-      /* G10: 置顶 first (newest pin first), open or not; then the open ones; then the rest by day */
+      /* 置顶 first (newest pin first), open or not; then the open ones; then the rest by day */
       const pins = live.filter((s) => pinnedOf(s.id)).map((s) => ({ s, at: pinnedOf(s.id) }))
         .concat(H.all.filter((it) => !openIds.has(it.id) && pinnedOf(it.id)).map((it) => ({ it, at: pinnedOf(it.id) })))
         .sort((a, b) => b.at - a.at);
@@ -2058,7 +2058,7 @@
     $("gwTag").title = (gw && gw.error) || "";
     const wd = (ls && ls.cwd) || (S.st && S.st.work_dir) || "";
     $("projName").textContent = wd ? (CF.norm(wd).split("/").filter(Boolean).pop() || wd) + (ls ? "" : " · 默认工作区") : "工作目录";
-    const n = Array.from(S.sessions.values()).filter((s) => s.attention || (S.unread.has(s.id) && !s.recorded)).length;      // G10: "(1) cc-free"
+    const n = Array.from(S.sessions.values()).filter((s) => s.attention || (S.unread.has(s.id) && !s.recorded)).length;      // "(1) cc-free"
     document.title = (n ? "(" + n + ") " : "") + (ls && ls.title ? ls.title + " · " : "") + "cc-free";
     $("title").title = ls ? "点一下改名" : "";
   }
@@ -2251,7 +2251,7 @@
   });
   $("btnSettings").addEventListener("click", () => openSettings());
   $("btnExport").addEventListener("click", () => { const ls = act(); if (ls) exportConv(ls.id); });
-  $("title").addEventListener("click", () => { const ls = act(); if (ls) renameDialog(ls.id, ls.title); });         // G10
+  $("title").addEventListener("click", () => { const ls = act(); if (ls) renameDialog(ls.id, ls.title); });
 
   /* macOS: the page's own tooltips and placeholders say ⌘K / ⌘B (the shortcuts take Ctrl or ⌘) */
   if (CF.MAC) document.querySelectorAll("[title], [placeholder]").forEach((el) => {
@@ -2296,7 +2296,7 @@
     if (hp.get("q")) { S.q = hp.get("q"); $("q").value = S.q; }
     S.profile = CF.store.get("profile", "");
     S.effort = CF.store.get("effort", "");
-    CF.store.del("mode");                                                // (G3 kept the default mode here; it lives in Settings -> 权限 now)
+    CF.store.del("mode");                                                // older versions kept the default mode here; it lives in Settings -> 权限 now
     input.value = draftGet(null);
     autosize();
     S.att = attGet(null);

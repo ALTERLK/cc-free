@@ -2,7 +2,7 @@
 
 The engine (Claude Code) has file-based auto memory: <config dir>\\projects\\<project>\\memory\\ with one Markdown file per
 memory and an index MEMORY.md that every new conversation gets in its context. Whether something lands there depends on the
-model: deepseek saves when told "remember", but not a fact said in passing (g0\\memory_real_deepseek.py, 2026-11-29). The
+model: deepseek saves when told "remember", but not a fact said in passing (measured 2026-11-29). The
 engine's own background passes (extract after a turn, "auto-dream" consolidation) are switched by Anthropic's servers, so
 they never run in cc-free. This module does both, with a cheap model chosen in Settings (default: the default profile):
 
@@ -35,7 +35,7 @@ MAX_MEMORY_CHARS = 12000     # characters of existing memory sent with it
 MAX_ITEMS = 4                # new / changed memories per pass
 KEEP_BACKUPS = 30
 DEFAULTS = {"enabled": True, "profile": None, "consolidate_every": 15}
-USER_PROJECT = "cc-free-user"   # DESIGN 9u 3b: <config>\\projects\\cc-free-user\\memory = what holds in every project
+USER_PROJECT = "cc-free-user"   # <config>\\projects\\cc-free-user\\memory = what holds in every project
 
 
 def user_dir(config_home):

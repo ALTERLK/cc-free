@@ -3,7 +3,7 @@
 Free and offline: backend HTTP/SSE -> cc-free.bat -> Claude Code 2.1.328 -> gateway (free loopback port) -> FakeUpstream.
 Nothing here reads endpoint.env or contacts the internet; the engine's config dir is a scratch folder under gui\\testkit\\run.
 
-    python -I -X utf8 E:\\cc-free\\gui\\backend\\tests\\e2e_offline.py          (about 1-2 minutes)
+    python -I -X utf8 gui\\backend\\tests\\e2e_offline.py          (about 1-2 minutes)
 """
 import hashlib
 import json
@@ -28,12 +28,12 @@ from ccgui.config import Config  # noqa: E402
 from ccgui.manager import SessionManager  # noqa: E402
 from ccgui.server import App, make_server  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))     # the cc-free root (E:\cc-free on Windows)
-GH_TOKEN = "github_pat_E2EFAKE0123456789abcdefghijklmn"     # made up: only the fake MCP server (G8) knows it
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))     # the cc-free root
+GH_TOKEN = "github_pat_E2EFAKE0123456789abcdefghijklmn"     # made up: only the fake MCP server knows it
 PROFILES = {"version": 2, "default": "normal", "vision": "seer", "profiles": {
     "normal": {"name": "Normal", "upstream": "default", "model": "mock-a"},
-    "second": {"name": "Second", "upstream": "default", "model": "mock-b", "context_window": 200000},   # G10: --autocompact
-    # G7: a model that can see images and takes an effort level (the fake upstream records both)
+    "second": {"name": "Second", "upstream": "default", "model": "mock-b", "context_window": 200000},   # --autocompact
+    # a model that can see images and takes an effort level (the fake upstream records both)
     "seer": {"name": "Seer", "upstream": "default", "model": "mock-v", "vision": True, "effort": ["low", "medium", "high", "xhigh", "max"]},
 }}
 
@@ -133,8 +133,8 @@ class E2E(unittest.TestCase):
         cls.before_gw_log = os.stat(gw_log).st_mtime_ns if os.path.isfile(gw_log) else None
         cls.stack = Stack("e2e", profiles=PROFILES)
         cls.tmp = cls.stack.home + "-tmp"                     # the engines' temp root (CLAUDE_CODE_TMPDIR through cc-free.ps1)
-        cls.mcp = FakeMcp(token=GH_TOKEN)                     # G8: a stand-in for GitHub's MCP server; 401 without the token
-        # G9: computer control on a FAKE desktop (nothing real is clicked or typed); the spec is read when the server starts
+        cls.mcp = FakeMcp(token=GH_TOKEN)                     # a stand-in for GitHub's MCP server; 401 without the token
+        # computer control on a FAKE desktop (nothing real is clicked or typed); the spec is read when the server starts
         cls.desk_spec = os.path.join(cls.stack.cfg_dir, "desktop.json")
         cls.desk_log = os.path.join(cls.stack.cfg_dir, "desktop-actions.jsonl")
         cfg = Config(root=ROOT, work_dir=cls.stack.work, profiles_file=cls.stack.profiles_file, manage_gateway=False, init_timeout=90,
@@ -314,7 +314,7 @@ class E2E(unittest.TestCase):
         self.assertIn("repeat it", seen)
         self.api.json("DELETE", "/api/sessions/" + sid)
 
-    # ---- 6. G3: the history is exactly the engine's files; view / export / resume / delete work on them -----------------
+    # ---- 6. the history is exactly the engine's files; view / export / resume / delete work on them -----------------
     def test_6_history_matches_the_files_resumes_and_deletes(self):
         self.assertEqual(os.path.normcase(self.app.history.home), os.path.normcase(os.path.abspath(self.stack.home)),
                          "the backend reads the scratch config dir of this run, never the real one")
@@ -403,7 +403,7 @@ class E2E(unittest.TestCase):
         port = s.getsockname()[1]
         s.close()
         log = os.path.join(os.path.dirname(self.stack.gw_log), "supervised-%d.log" % port)
-        # home: the stack's scratch config dir, so the gateway's keys folder / admin file stay out of the real ~/.cc-free (G7)
+        # home: the stack's scratch config dir, so the gateway's keys folder / admin file stay out of the real ~/.cc-free
         sup = GatewaySupervisor(Config(root=ROOT, home=self.stack.home, gateway_port=port,
                                        gateway_args=("--env", self.stack.env_file, "--log", log)))
         try:
@@ -417,7 +417,7 @@ class E2E(unittest.TestCase):
             sup.stop()
         self.assertFalse(probe(port, timeout=1.5), "stop() shuts the gateway it started")
 
-    # ---- 8a. G5: each permission mode against the same five kinds of action (plan, section A) ----------------------------
+    # ---- 8a. each permission mode against the same five kinds of action (plan, section A) ----------------------------
     def test_8a_modes_against_five_kinds_of_action(self):
         """项目内编辑 / 普通命令 / 越界写 / 危险命令 / 读密钥文件 (with Read and with cat) in each of the five modes. Every card
         is answered 拒绝, so what happens on disk is decided by the mode alone."""
@@ -536,7 +536,7 @@ class E2E(unittest.TestCase):
                 finally:
                     self.api.json("DELETE", "/api/sessions/" + sid)
 
-    # ---- 8b. G5: 总是允许 is not asked again, survives closing, and lives only in cc-free's own folder -------------------
+    # ---- 8b. 总是允许 is not asked again, survives closing, and lives only in cc-free's own folder -------------------
     def test_8b_always_allow_is_remembered_outside_the_project(self):
         proj = self.project("always")
         with open(os.path.join(proj, "hello.py"), "w", encoding="utf-8") as f:
@@ -697,7 +697,7 @@ class E2E(unittest.TestCase):
         self.api.json("DELETE", "/api/sessions/" + sid)
 
     # ---- 9. nothing outside the scratch area was touched -------------------------------------------------------
-    # ---- 8f. G6 with the real engine: retry, switch back, edit with the files put back, 回到这里, fork --------------------
+    # ---- 8f. branches with the real engine: retry, switch back, edit with the files put back, 回到这里, fork --------------------
     def test_8f_versions_of_a_conversation(self):
         proj = self.project("g6")
         f = os.path.join(proj, "g6.txt")
@@ -719,7 +719,7 @@ class E2E(unittest.TestCase):
             return js
 
         def after_branch(op, body, code=200):
-            """a branch op on the open session, then its rebase and (edit / retry) the turn it starts"""
+            """A branch op on the open session, then its rebase and (edit / retry) the turn it starts"""
             start = len(sse.events)
             js = branch(op, body, code)
             sse.read_until(lambda e: e["type"] == "rebase", 90)
@@ -818,7 +818,7 @@ class E2E(unittest.TestCase):
             self.api.json("DELETE", "/api/sessions/" + x)
 
     def test_8g_effort_and_vision_routing(self):
-        """G7 through the real engine and the real gateway: the effort level reaches the model (at start and after a change
+        """Through the real engine and the real gateway: the effort level reaches the model (at start and after a change
         in the middle of the conversation, without a restart); a turn whose tool returns an image goes to the vision model and
         the GUI is told ("via"); the next turn goes back and the old image becomes a line of text."""
         proj = self.project("g7")
@@ -886,7 +886,7 @@ class E2E(unittest.TestCase):
         self.assertTrue([e for e in sse.events[start:] if e["type"] == "via" and e["profile"] == "seer"])
 
     def test_8j_slash_commands_files_and_context(self):
-        """G10 through the real engine: "@file" is read by the engine itself (no ask) and reaches the model, a key file named
+        """Through the real engine: "@file" is read by the engine itself (no ask) and reaches the model, a key file named
         with "@" never does; /context is a command's output (no model call, not an answer); the context usage uses the profile's
         window; /compact leaves a boundary and the conversation goes on; a typed /rename becomes the conversation's name; the
         recorded conversation shows the commands, their output and the boundary again."""
@@ -950,7 +950,7 @@ class E2E(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "the macOS computer control")
     def test_8i_mac_computer_control(self):
-        """G9 on macOS through the real engine, on a FAKE helper: granting is a card even in 自动; then the accessibility
+        """Computer control on macOS through the real engine, on a FAKE helper: granting is a card even in 自动; then the accessibility
         tree (ui_elements / press / set_value) and clicks reach only the granted app, never the terminal; the screenshot
         holds only granted windows and goes to the vision model; the helper's own stop (menu bar / ⌃⌥Q) switches computer
         control off in the conversation."""
@@ -1008,7 +1008,7 @@ class E2E(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "the Windows computer control (macOS: test_8i_mac_computer_control)")
     def test_8i_computer_control(self):
-        """G9 through the real engine: off until a conversation switches it on; the engine runs cc-free's own server over
+        """Computer control through the real engine: off until a conversation switches it on; the engine runs cc-free's own server over
         stdio (fake desktop); granting apps is a card even in 自动, then clicks / typing reach only that app; the screenshot
         round goes to the vision model and the page gets a thumbnail; the stop switches it off in the conversation."""
         desk = {"screen": [2560, 1440], "windows": [{"app": "notepad", "title": "无标题 - 记事本", "rect": [200, 150, 1400, 900]},
@@ -1056,7 +1056,7 @@ class E2E(unittest.TestCase):
         sse.read_until(lambda e: e["type"] == "notice" and "电脑操控已停止" in e.get("text", ""), 30)
 
     def test_8h_github_connector(self):
-        """G8 through the real engine: the token reaches the MCP server only through cc-free's header helper; reads run on
+        """The GitHub connector through the real engine: the token reaches the MCP server only through cc-free's header helper; reads run on
         their own in 自动, writes are asked in 自动 and 跳过权限确认 alike; switching it off in a conversation takes effect at
         once without a restart; the token is in no answer, event, log or engine file."""
         mcp = self.mcp

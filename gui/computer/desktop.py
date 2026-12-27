@@ -1,4 +1,4 @@
-"""desktop.py - G9: the desktop under the model's hands. Two implementations with the same methods:
+"""desktop.py - the desktop under the model's hands. Two implementations with the same methods:
 
   WinDesktop   the real Windows desktop (primary monitor), only ctypes + Pillow (both in Anaconda): physical pixels
                (the process is made DPI aware first), SendInput for the mouse and keyboard
@@ -25,7 +25,7 @@ BLOCKED_APPS = {
     "wsl": "WSL", "bash": "bash", "mintty": "Git Bash",
 }
 # windows that probably SHOW a secret: blacked out in every screenshot / zoom, and never clicked, typed or keyed into
-# (G9 real run 2026-11-25: Notepad reopened the user's endpoint.env tab and the model typed into it)
+# (real run 2026-11-25: Notepad reopened the user's endpoint.env tab and the model typed into it)
 SECRET_APPS = {"keepass": "KeePass", "keepassxc": "KeePassXC", "1password": "1Password", "bitwarden": "Bitwarden",
                "dashlane": "Dashlane", "lastpass": "LastPass", "credentialuibroker": "Windows 凭据"}
 SECRET_TITLE = re.compile(
@@ -356,7 +356,7 @@ class WinDesktop:
         """Types through SendInput (KEYEVENTF_UNICODE). An open input method (e.g. Microsoft Pinyin in Chinese mode) turns
         injected letters into composition junk ("cccc", "。") and swallows the keys after them, so it is switched off
         and stays off while computer control runs: the app may still be reading its input queue when this returns, and
-        switching the IME back on then would eat the rest (G9 real-desktop check 2026-11-25). restore_ime() puts every
+        switching the IME back on then would eat the rest (real-desktop check 2026-11-25). restore_ime() puts every
         one back when computer control ends or is stopped."""
         ime = self._ime_window()
         if ime and self._ime(ime, 5) == 1:
@@ -379,7 +379,7 @@ class WinDesktop:
     def wait_idle(self, timeout_ms=3000):
         """Wait until the app in front has taken in everything sent to it (WaitForInputIdle). Win11 Notepad reads its
         input slowly: without this a tool reported "done" while keys were still queued, and they later landed in a
-        dialog that popped up in between (G9 real-desktop check 2026-11-25). Returns True when the app is idle."""
+        dialog that popped up in between (real-desktop check 2026-11-25). Returns True when the app is idle."""
         fg = user32.GetForegroundWindow()
         if not fg:
             return False
@@ -438,7 +438,7 @@ class WinDesktop:
     def settle(self, timeout=6.0, quiet=0.4):
         """Wait until the focused control's text stops changing for `quiet` seconds. WaitForInputIdle only waits for a
         process's first idle after it starts, so for a running Win11 Notepad it returned at once while characters were
-        still queued; the last "。" and the Ctrl+S after it were then lost (G9 typing check 2026-11-25, run 5).
+        still queued; the last "。" and the Ctrl+S after it were then lost (typing check 2026-11-25, run 5).
         Controls without text (length stays 0) just wait `quiet`. Returns True when it settled in time."""
         end = time.time() + timeout
         last, since = self._focus_text_len(), time.time()

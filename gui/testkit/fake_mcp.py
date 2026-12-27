@@ -1,4 +1,4 @@
-"""fake_mcp.py - a stand-in for GitHub's remote MCP server (streamable HTTP, JSON answers), for offline tests (G8).
+"""fake_mcp.py - a stand-in for GitHub's remote MCP server (streamable HTTP, JSON answers), for offline tests.
 
 It listens on 127.0.0.1 only, never connects anywhere, and records every request (path, JSON-RPC method, the headers that
 matter: authorization, x-mcp-toolsets, mcp-session-id) so tests can prove where the token came from and what was sent.

@@ -1,4 +1,4 @@
-"""experience.py - DESIGN 9u: "experience" injected into every conversation, and learned from the user's corrections.
+"""experience.py - "experience" injected into every conversation, and learned from the user's corrections.
 
 Three parts:
   * the seed pack (SEED): short working rules from mistakes agents made on this machine (Windows paths in Git Bash, UTF-8,

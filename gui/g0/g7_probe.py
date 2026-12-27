@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""g7_probe.py - G7 probe (offline, zero cost): effort levels, thinking blocks and the answering model's name.
+"""g7_probe.py - probe (offline, zero cost): effort levels, thinking blocks and the answering model's name.
 
 Real Claude Code 2.1.328 started through cc-free.bat, but its BASE_URL points at a small local server that speaks the
 Anthropic Messages API itself and records every request body - no gateway, no upstream, no key, no network.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g7_probe.py
+    python -I -X utf8 gui\\g0\\g7_probe.py
 
 Q24 --effort high with CC_FREE_MODEL_CAPS=effort,xhigh_effort,max_effort: what goes into the request (output_config.effort,
     thinking)? And with CC_FREE_MODEL_CAPS=none?

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""g6_probe2.py - G6 probe, part 2 (offline, zero cost): the corners the backend needs before it is written.
+"""g6_probe2.py - probe, part 2 (offline, zero cost): the corners the backend needs before it is written.
 
 Real Claude Code 2.1.328 + real gateway + the offline fake model (testkit\\harness.py); everything under gui\\testkit\\run.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g6_probe2.py
+    python -I -X utf8 gui\\g0\\g6_probe2.py
 
 Three turns first (T2 edits a file), then:
 Q16 --resume S --resume-session-at <T1's end> --fork-session --session-id N, initialize, NO message: is N's file

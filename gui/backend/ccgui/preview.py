@@ -1,4 +1,4 @@
-"""G10+: file previews (like Claude's): the files a turn made (Word, PDF, Excel, PowerPoint, pictures, web pages, Markdown,
+"""File previews (like Claude's): the files a turn made (Word, PDF, Excel, PowerPoint, pictures, web pages, Markdown,
 CSV) show as cards under the answer; a click shows the file in the right panel.
 
 Nothing is downloaded or installed: PDF, pictures and web pages are shown by the browser itself (served raw, a web page in

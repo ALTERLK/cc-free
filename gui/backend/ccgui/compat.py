@@ -1,4 +1,4 @@
-"""Where cc-free adapts to differences between engine versions (DESIGN 9r). One place, by capability, never by version
+"""Where cc-free adapts to differences between engine versions. One place, by capability, never by version
 number: "if the engine has X do this, else that", so the version in use and the one before it both keep working (a
 rollback never breaks a feature built for a newer engine).
 

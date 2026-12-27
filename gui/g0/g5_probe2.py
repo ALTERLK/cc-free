@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""g5_probe2.py - G5 follow-up probe (offline, zero cost; same harness as g5_probe.py).
+"""g5_probe2.py - follow-up probe (offline, zero cost; same harness as g5_probe.py).
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g5_probe2.py [q5] [q6]      (default: both)
+    python -I -X utf8 gui\\g0\\g5_probe2.py [q5] [q6]      (default: both)
 
 Q5  deny rules with the spellings Q3 showed to work (E:/..., //e/..., E:\\...): do they also stop Grep (tool and
     `grep -r` / `rg` in Bash), `cat <abs path>`, a Write of a NEW file under an Edit deny rule, a file inside a denied

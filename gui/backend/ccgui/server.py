@@ -1,6 +1,6 @@
 """HTTP + SSE server on 127.0.0.1 (standard library only).
 
-Security model (DESIGN section 7): loopback only; the Host header must be our own address (DNS rebinding); a launch token
+Security model: loopback only; the Host header must be our own address (DNS rebinding); a launch token
 is exchanged ONCE for an HttpOnly SameSite=Strict cookie; the API requires that cookie; every state-changing request must
 carry a custom header (cross-site pages cannot send one without a CORS preflight, and we never answer preflights) and, if
 an Origin is present, it must be ours; static files are served from one folder with strict path checks.
@@ -32,7 +32,7 @@ from .profiles import EFFORTS
 from .session import SessionError
 
 MAX_BODY = 1024 * 1024
-MAX_MESSAGE_BODY = 48 * 1024 * 1024   # G7: a message may carry pictures (8 x 5 MB, base64)
+MAX_MESSAGE_BODY = 48 * 1024 * 1024   # a message may carry pictures (8 x 5 MB, base64)
 HISTORY_LIMIT = 1000
 COOKIE = "ccgui"
 CSRF_HEADER = "X-CCGUI"
@@ -66,12 +66,12 @@ ROUTES = [
     ("GET", r"^/api/sessions/" + SID + r"/events$", "h_events"),
     ("POST", r"^/api/sessions/" + SID + r"/(message|permission|interrupt|mode|profile|effort|connectors|queue|undo|restart|window)$", "h_action"),
     ("GET", r"^/api/sessions/" + SID + r"/view$", "h_view"),
-    ("GET", r"^/api/sessions/" + SID + r"/(files|context|commands)$", "h_session_info"),     # G10
-    ("POST", r"^/api/sidebar/" + SID + r"$", "h_sidebar"),                                    # G10: rename / pin
-    ("GET", r"^/api/(files|commands)$", "h_g10_lists"),                                       # G10: before a conversation runs
+    ("GET", r"^/api/sessions/" + SID + r"/(files|context|commands)$", "h_session_info"),
+    ("POST", r"^/api/sidebar/" + SID + r"$", "h_sidebar"),                                    # rename / pin
+    ("GET", r"^/api/(files|commands)$", "h_lists"),                                           # before a conversation runs
     ("POST", r"^/api/locate$", "h_locate"),
-    ("GET", r"^/api/sessions/" + SID + r"/(preview|raw)$", "h_preview"),                      # G10+: file previews
-    ("POST", r"^/api/sessions/" + SID + r"/open$", "h_open_file"),                                                   # G10: dragged files -> @path
+    ("GET", r"^/api/sessions/" + SID + r"/(preview|raw)$", "h_preview"),                      # file previews
+    ("POST", r"^/api/sessions/" + SID + r"/open$", "h_open_file"),                                                   # dragged files -> @path
     ("POST", r"^/api/branch/" + SID + r"/(switch|edit|retry|rewind|rewind_preview|fork)$", "h_branch"),
     ("GET", r"^/api/permissions$", "h_permissions"),
     ("POST", r"^/api/permissions/remove$", "h_permissions_remove"),
@@ -164,15 +164,15 @@ class App:
 
     def __init__(self, cfg, manager, gateway, token=None):
         self.cfg, self.manager, self.gateway = cfg, manager, gateway
-        # the engine's transcripts (read-only, except delete / clear and G6's checkpoints); the same object as the manager's
+        # the engine's transcripts (read-only, except delete / clear and branch checkpoints); the same object as the manager's
         self.history = getattr(manager, "history", None) or History(cfg.config_home())
         self.token = token or secrets.token_urlsafe(24)            # in the launch URL, exchanged once for the cookie
         self.cookie = secrets.token_urlsafe(32)                    # what the browser then sends; never in a URL
         self.port = None
         self.shutdown_hook = None                                  # set by __main__: POST /api/shutdown ("退出 cc-free")
         self.pages = Pages()                                       # open pages (the macOS launcher's window count)
-        self.gwclient = GatewayClient(cfg)                         # G7: the gateway's management interface
-        self.engines = Engines(cfg.root)                           # engine versions side by side (DESIGN 9p)
+        self.gwclient = GatewayClient(cfg)                         # the gateway's management interface
+        self.engines = Engines(cfg.root)                           # engine versions side by side
         self.engine_job = Job(self.engines)
         if hasattr(manager, "engines"):
             manager.engines = self.engines                         # 9r: the trial, and conversations on another version
@@ -426,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, self.app.gateway.status() if self.app.gateway else {"up": None})
 
     def h_privacy(self):
-        """The gateway's egress guard (DESIGN 9r): on, port, how many engine connections it refused and to whom."""
+        """The gateway's egress guard: on, port, how many engine connections it refused and to whom."""
         try:
             st = self.app.gwclient.call("/_cc/status", timeout=5)
         except GatewayError as e:
@@ -442,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"up": None, "error": "这里不管理网关"})
         self._json(200, g.restart())
 
-    # ---- G7: models, providers, keys (write-only) ------------------------------------------------------------------
+    # ---- models, providers, keys (write-only) ------------------------------------------------------------------
     def _models_view(self):
         m = self.app.manager
         gw, gw_state = None, "ok"
@@ -500,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
         out.update(extra, ok=True)
         self._json(200, out)
 
-    # ---- G8: connectors (tokens write-only: answers only ever say whether one is there) ------------------------------
+    # ---- connectors (tokens write-only: answers only ever say whether one is there) ------------------------------
     def _connectors_brief(self):
         try:
             return [{"id": c["id"], "name": c["name"], "ready": c.get("ready") if c.get("local") else c["has_token"],
@@ -535,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, mem.undo(b.get("backup")))
         return self._json(200, mem.delete_note(b.get("dir"), str(b.get("file") or "")))
 
-    # ---- auto-mode judge (autojudge.py, DESIGN 9t) ----------------------------------------------------------------
+    # ---- auto-mode judge (autojudge.py) ----------------------------------------------------------------
     def h_judge(self):
         self.app.manager.reload_profiles()
         profiles = [{"id": p.id, "name": p.name} for p in self.app.manager.profiles.values()]
@@ -544,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
     def h_judge_set(self):
         self._json(200, {"settings": self.app.manager.judge.set_settings(self._body())})
 
-    # ---- experience (experience.py, DESIGN 9u) --------------------------------------------------------------------
+    # ---- experience (experience.py) --------------------------------------------------------------------
     def h_exp(self):
         self._json(200, dict(self.app.manager.experience.view(), active=bool(self.app.cfg.experience)))
 
@@ -560,7 +560,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": bool(r), "error": None if r else "内容太短、像密钥，或已经太多条"})
         return self._json(200, exp.import_rules(b.get("rules")))
 
-    # ---- prompt help (enhance.py, DESIGN 9v) -----------------------------------------------------------------------
+    # ---- prompt help (enhance.py) -----------------------------------------------------------------------
     def h_prompt(self):
         self.app.manager.reload_profiles()
         profiles = [{"id": p.id, "name": p.name} for p in self.app.manager.profiles.values()]
@@ -584,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
         incog = bool(s.incognito) if s is not None else bool(b.get("incognito"))
         self._json(200, enh.enhance(b.get("text"), cwd=cwd, sid=sid or None, session=s, incognito=incog))
 
-    # ---- DESIGN 9w: skills and plugins, web search ----------------------------------------------------------------
+    # ---- skills and plugins, web search ----------------------------------------------------------------
     def h_library(self):
         self._json(200, self.app.manager.library.view())
 
@@ -687,7 +687,7 @@ class Handler(BaseHTTPRequestHandler):
             s.switch_profile(self.app.manager.profile(b.get("profile")))
         elif action == "effort":
             s.set_effort(b.get("effort"))
-        elif action == "window":                                     # G10: the context panel's auto-compact threshold
+        elif action == "window":                                     # the context panel's auto-compact threshold
             res = s.set_window(b.get("window"))
         elif action == "connectors":
             res = s.set_connectors(b.get("connectors"))
@@ -703,11 +703,11 @@ class Handler(BaseHTTPRequestHandler):
         self._json(202 if action == "message" else 200, out)
 
     def h_view(self, sid):
-        """G6: the transcript part a live session shows before its own events (after a rebase, a resume, for a fork)."""
+        """The transcript part a live session shows before its own events (after a rebase, a resume, for a fork)."""
         self._json(200, self.app.manager.get(sid).base_view())
 
     def h_session_info(self, sid, what):
-        """G10: the "@" file list (?q=), the context usage, the engine's slash commands."""
+        """The "@" file list (?q=), the context usage, the engine's slash commands."""
         m = self.app.manager
         if what == "files":
             qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -717,8 +717,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(200, {"commands": list(m.get(sid).commands or [])})
 
-    def h_g10_lists(self, what):
-        """G10: GET /api/files?q=&sid= (the "@" list of a new / recorded conversation), GET /api/commands."""
+    def h_lists(self, what):
+        """GET /api/files?q=&sid= (the "@" list of a new / recorded conversation), GET /api/commands."""
         m = self.app.manager
         if what == "commands":
             return self._json(200, {"commands": m.commands_known()})
@@ -760,7 +760,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, dict(self.app.manager.name_conversation(sid, title=b.get("title"), pinned=b.get("pinned")), ok=True))
 
     def h_branch(self, sid, op):
-        """G6: edit / retry / switch version / 回到这里 (+ its preview) / fork, on an open or a recorded conversation."""
+        """Edit / retry / switch version / 回到这里 (+ its preview) / fork, on an open or a recorded conversation."""
         b = self._body()
         out = self.app.manager.branch(sid, op, b)
         out["ok"] = True
@@ -795,12 +795,12 @@ class Handler(BaseHTTPRequestHandler):
             pins = {}
         vision = self._model_opts().get("vision")
         for it in items:
-            # G7: an answer the vision model gave for an image does not make the conversation a vision-model one
+            # an answer the vision model gave for an image does not make the conversation a vision-model one
             others = [x for x in (it.get("models") or []) if x != vision]
             if vision and it.get("model") == vision and others:
                 it["model"] = others[-1]
             it["open"] = it["id"] in open_ids
-            it["pinned"] = pins.get(it["id"])                         # G10: epoch ms when pinned, else None
+            it["pinned"] = pins.get(it["id"])                         # epoch ms when pinned, else None
             f = forks.get(it["id"])
             it["fork"] = {"from": f.get("from"), "title": f.get("title") or ""} if f else None   # 分叉自「…」
             p = m.profiles.get(it["model"]) or by_model.get(it["model"]) if it.get("model") else None

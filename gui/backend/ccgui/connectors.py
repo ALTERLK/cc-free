@@ -1,4 +1,4 @@
-"""connectors.py - G8: MCP connectors (first: GitHub's own remote MCP server) for the engine.
+"""connectors.py - MCP connectors (first: GitHub's own remote MCP server) for the engine.
 
 What lives where (nothing here ever reaches the engine's config, command line, environment or logs):
   <config dir>\\gui\\connectors.json     the options per connector: read only or read / write, toolsets, on for new chats
@@ -35,7 +35,7 @@ def mac_helper_built():
     return os.path.isfile(MAC_HELPER)
 
 STOP_MARK = "[cc-free:computer-stopped]"        # computer_mcp.py says so in every answer once the user stopped it
-COMPUTER_MCP = os.path.normpath(os.path.join(HERE, "..", "..", "computer", "computer_mcp.py"))   # G9
+COMPUTER_MCP = os.path.normpath(os.path.join(HERE, "..", "..", "computer", "computer_mcp.py"))
 
 # GitHub's toolsets (github/github-mcp-server): id -> label shown in Settings
 GITHUB_TOOLSETS = [
@@ -52,7 +52,7 @@ CATALOG = {
         "default_toolsets": ["context", "repos", "issues", "pull_requests"],
         "token_url": "https://github.com/settings/personal-access-tokens/new",
     },
-    # G9: cc-free's own computer-control server (gui\computer\computer_mcp.py), started by the engine over stdio. No token,
+    # cc-free's own computer-control server (gui\computer\computer_mcp.py), started by the engine over stdio. No token,
     # never on by default: a conversation switches it on (the page asks first) and it is off again for new ones.
     "computer": {"name": "电脑操控", "local": True},
 }

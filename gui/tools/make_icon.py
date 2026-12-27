@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """make_icon.py - draws cc-free's app icon (the open ring + dot of the sidebar brand mark on a paper-coloured tile).
 
-    python -I -X utf8 E:\\cc-free\\gui\\tools\\make_icon.py
+    python -I -X utf8 gui\\tools\\make_icon.py
 
 Writes gui\\web\\icon.svg (page / window icon) and gui\\web\\icon.ico (desktop shortcut; 16-256 px). Needs Pillow - only to
 regenerate the files; nothing at runtime uses this script. Geometry is in a 64-unit box so the SVG and the ICO match."""

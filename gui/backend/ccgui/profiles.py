@@ -1,6 +1,6 @@
 """Model profiles (profiles.json): names and launch options only - never keys.
 
-The gateway reads `upstream` + `model` (+ G7: vision, effort, max_output) from the same file and routes by profile id;
+The gateway reads `upstream` + `model` (+ vision, effort, max_output) from the same file and routes by profile id;
 this module reads what the GUI needs (display name, tools, system prompt file, auto-compact window, what the model can do)
 and turns a profile into engine launch arguments. modelcfg.py changes the file.
 """
@@ -14,8 +14,8 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 TOOL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 MIN_AUTOCOMPACT = 100000            # the engine refuses anything smaller (PROTOCOL.md section 12)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")   # the engine's effort levels (--effort, PROTOCOL.md section 19)
-THINK_OFF = "off"                   # DESIGN 9s: "不思考" - not an engine level; set_max_thinking_tokens 0 (PROTOCOL.md 25)
-# What a model family takes when its profile does not say (DESIGN 9s). The SAME table as gateway\gateway.py FAMILIES
+THINK_OFF = "off"                   # "不思考" - not an engine level; set_max_thinking_tokens 0 (PROTOCOL.md 25)
+# What a model family takes when its profile does not say. The SAME table as gateway\gateway.py FAMILIES
 # (testkit\test_gateway_think.py compares them): effort levels and how the engine's other levels map onto them, whether
 # thinking can be switched off, reasoning sent back, the context window and the default compaction window.
 FAMILIES = (
@@ -45,10 +45,10 @@ class Profile:
     autocompact: object = None           # None | "auto" | int >= 100000
     context_window: Optional[int] = None
     legacy: bool = False                 # synthetic profile: no profiles.json, engine started the old way
-    vision: bool = False                 # G7: the model can look at images
-    effort: tuple = ()                   # G7: effort levels the model takes (the gateway passes them on); () = none
-    effort_map: Optional[dict] = None    # DESIGN 9s: engine level -> the level actually sent (e.g. medium -> high)
-    thinking_off: bool = False           # DESIGN 9s: thinking can be switched off ("不思考")
+    vision: bool = False                 # the model can look at images
+    effort: tuple = ()                   # effort levels the model takes (the gateway passes them on); () = none
+    effort_map: Optional[dict] = None    # engine level -> the level actually sent (e.g. medium -> high)
+    thinking_off: bool = False           # thinking can be switched off ("不思考")
     max_output: Optional[int] = None
     price: Optional[list] = None         # [input, output] USD per million tokens (shown only)
 
@@ -62,7 +62,7 @@ class Profile:
                 "max_output": self.max_output, "price": self.price}
 
     def default_window(self):
-        """G10: the --autocompact value when no window was chosen for the conversation: the profile's own autocompact, else
+        """The --autocompact value when no window was chosen for the conversation: the profile's own autocompact, else
         its context window (at least MIN_AUTOCOMPACT), else 'auto'."""
         if self.autocompact is not None:
             return self.autocompact
@@ -83,7 +83,7 @@ class Profile:
             args += ["--tools", ",".join(self.tools)]
         if self.system_prompt_file:
             args += ["--system-prompt-file", self.system_prompt_file]
-        # G10: --autocompact <n> IS the window the engine assumes (it compacts 33,000 before it); without it every model behind
+        # --autocompact <n> IS the window the engine assumes (it compacts 33,000 before it); without it every model behind
         # the gateway counts as 1,000,000 (PROTOCOL.md section 23, g10_probe4). ALWAYS given, 'auto' too: the engine's own
         # "/autocompact N" writes N into its settings.json and a launch without the flag would take that (g10_probe8).
         if isinstance(window, int) and not isinstance(window, bool):

@@ -1,6 +1,6 @@
 """Runs every backend unit test (free, offline, mock engine):
 
-    python -I -X utf8 E:\\cc-free\\gui\\backend\\tests\\run_tests.py [-v] [pattern]
+    python -I -X utf8 gui\\backend\\tests\\run_tests.py [-v] [pattern]
 
 `pattern` filters test files, e.g. `server` -> test_server.py. Also runs the translator tests."""
 import os

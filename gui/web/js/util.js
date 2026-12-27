@@ -124,18 +124,18 @@
   };
   CF.modeLabel = (m) => (CF.MODE_INFO[m] || { label: m || "" }).label;
 
-  /* G7: thinking effort, the engine's five levels (--effort; the gateway turns them into the provider's own parameter) */
+  /* thinking effort, the engine's five levels (--effort; the gateway turns them into the provider's own parameter) */
   CF.EFFORT_INFO = {
     low: { label: "低", desc: "最快，想得最少" },
     medium: { label: "中等", desc: "推荐：大多数任务够用" },
     high: { label: "高", desc: "更仔细，慢一些" },
     xhigh: { label: "超高", desc: "用量更多" },
     max: { label: "最高", desc: "用量更多，最慢" },
-    off: { label: "不思考", desc: "最快最省：不先想，直接回答（DeepSeek 等能关思考的模型）" },   // DESIGN 9s, not an engine level
+    off: { label: "不思考", desc: "最快最省：不先想，直接回答（DeepSeek 等能关思考的模型）" },   // not an engine level
   };
   CF.EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-  /* G8: a connector's tool 'mcp__github__search_issues' -> {server: "GitHub", label: "搜索 issue"} (same rules as
+  /* a connector's tool 'mcp__github__search_issues' -> {server: "GitHub", label: "搜索 issue"} (same rules as
    * connectors.tool_label on the backend) */
   const CONN_NAMES = { github: "GitHub" };
   const MCP_VERBS = { get: "查看", list: "列出", search: "搜索", read: "查看", download: "下载", create: "新建", update: "修改",
@@ -151,7 +151,7 @@
     sub_issue: "子 issue", teams: "团队", orgs: "组织", actions: "Actions" };
   const ascii = (c) => !!c && c.charCodeAt(0) < 128;
   const mcpJoin = (v, n) => v + (ascii(n[0]) || ascii(v[v.length - 1]) ? " " : "") + n;
-  /* G9: computer control (same names as connectors.COMPUTER_LABELS / policy.computer_detail on the backend) */
+  /* computer control (same names as connectors.COMPUTER_LABELS / policy.computer_detail on the backend) */
   const COMPUTER_LABELS = { screenshot: "截图", zoom: "放大查看", list_windows: "列出窗口", request_access: "申请操控应用",
     open_application: "打开应用", click: "点击", move: "移动鼠标", drag: "拖动", scroll: "滚动", type: "输入文字", key: "按键", wait: "等待" };
   const num = (v) => (typeof v === "number" || (typeof v === "string" && v !== "")) && isFinite(+v) ? String(Math.round(+v * 10) / 10) : "?";
@@ -236,7 +236,7 @@
   CF.trunc = (s, n) => { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
   CF.fmtDur = (ms) => (ms < 950 ? Math.round(ms) + "ms" : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + "s");
   CF.fmtNum = (n) => { n = Number(n) || 0; return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n); };
-  /* G7: a picture for the model. Big ones are shrunk to 1568 px on the long side (what the models look at anyway) and
+  /* a picture for the model. Big ones are shrunk to 1568 px on the long side (what the models look at anyway) and
    * re-encoded as JPEG; small PNG / JPEG / GIF / WebP files go as they are. Also makes a ~200 px thumbnail for the bubble.
    * -> {media_type, data (base64, no prefix), thumb (data: URL), size (bytes sent), w, h} */
   CF.prepImage = async function (file) {

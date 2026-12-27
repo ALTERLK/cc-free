@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe2.py - G10 probe 2 (offline, zero cost): do "@file" mentions respect the engine's deny rules?
+"""g10_probe2.py - probe 2 (offline, zero cost): do "@file" mentions respect the engine's deny rules?
 
 The engine reads a mentioned file itself, before the model runs, with no permission question (g10_probe Q46). The GUI
 keeps key files away from every tool with --settings permissions.deny (PROTOCOL.md 16). Here a MADE-UP secret file

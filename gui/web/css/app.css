@@ -1,4 +1,4 @@
-/* cc-free prototype layout and components. Tokens live in tokens.css. */
+/* Layout and components. Colours, fonts and sizes are defined in tokens.css. */
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
@@ -260,7 +260,7 @@ input, textarea { font: inherit; color: inherit; }
 @keyframes blink { 50% { opacity: 0; } }
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
-/* ---------- live additions (G2) ---------- */
+/* ---------- live additions ---------- */
 .tag.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
 button.tag { cursor: pointer; }
 button.tag:hover { filter: brightness(0.95); }
@@ -334,7 +334,7 @@ button.tag:hover { filter: brightness(0.95); }
 .fatal-box h2 { font: 500 24px var(--serif); margin: 0 0 12px; }
 .fatal-box p { color: var(--text-2); line-height: 1.7; margin: 0; }
 
-/* ---------- history, dialogs, settings (G3) ---------- */
+/* ---------- history, dialogs, settings ---------- */
 .item.hist { flex-wrap: wrap; row-gap: 1px; }
 .item .when { font-size: 11px; color: var(--text-3); flex: none; }
 .item .opened { font-size: 11px; color: var(--accent); flex: none; }
@@ -413,7 +413,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 3px; paddi
 .state.ok { color: var(--ok); border-color: var(--ok); }
 .state.off { color: var(--warn); border-color: var(--warn); }
 
-/* ---------- G5: permission modes, cards, queue, undo, copy ---------- */
+/* ---------- permission modes, cards, queue, undo, copy ---------- */
 kbd { font: 600 10.5px/1 var(--mono); padding: 2px 5px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.55; flex: none; }
 .pop .opt .o-k { margin-top: 2px; color: var(--text-3); }
 .pop .opt.danger .o-t { color: var(--err); }
@@ -498,7 +498,7 @@ kbd { font: 600 10.5px/1 var(--mono); padding: 2px 5px; border: 1px solid curren
 .rule-d { margin-top: 2px; font-size: 11.5px; color: var(--text-3); }
 .rule .btn { flex: none; }
 
-/* ---------- G5: 进度 (activity) panel ---------- */
+/* ---------- 进度 (activity) panel ---------- */
 #btnAct .live { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); animation: pulse-dot 1.2s ease-in-out infinite; }
 .act { display: grid; gap: 16px; padding-top: 2px; }
 .act-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-elev); }
@@ -575,7 +575,7 @@ button.act-step:hover { background: var(--bg-hover); }
 .tool.flash { animation: act-flash 1.6s ease; }
 @keyframes act-flash { 0%, 45% { background: var(--accent-soft); } 100% { background: transparent; } }
 
-/* ---------- G5: composer attachments (long pastes, text files), drop target, long messages, copy on output ---------- */
+/* ---------- composer attachments (long pastes, text files), drop target, long messages, copy on output ---------- */
 .attach { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 2px 8px; }
 .att { position: relative; display: grid; min-width: 0; max-width: 100%; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--bg); }
 .att.open { flex: 1 1 100%; }
@@ -586,7 +586,7 @@ button.act-step:hover { background: var(--bg-hover); }
 .att-m { flex: none; font-size: 12px; color: var(--text-3); }
 .att-x { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
 .att-x:hover { background: var(--bg-hover); color: var(--text); }
-/* G7: pictures in the box and in the bubble */
+/* pictures in the box and in the bubble */
 .att.img { width: 64px; height: 64px; overflow: hidden; display: block; }
 .att.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .att.img .att-x { top: 3px; right: 3px; width: 20px; height: 20px; background: rgba(0,0,0,.55); color: #fff; border-radius: 6px; }
@@ -665,7 +665,7 @@ button.act-step:hover { background: var(--bg-hover); }
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* ---------- G6: versions of a conversation (编辑 / 重试 / 回到这里 / ‹ › / 从这里分叉) ---------- */
+/* ---------- versions of a conversation (编辑 / 重试 / 回到这里 / ‹ › / 从这里分叉) ---------- */
 .no-branch .br { display: none !important; }
 .vnav { display: inline-flex; align-items: center; gap: 0; font: 12px var(--sans); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .vnav .vb { width: 22px; height: 24px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--text-3); }
@@ -694,7 +694,7 @@ button.act-step:hover { background: var(--bg-hover); }
   .edit-foot .hint { display: none; }
 }
 
-/* ---- G7: model menu, effort menu, the 看图 note, Settings → 模型 ---- */
+/* ---- model menu, effort menu, the 看图 note, Settings → 模型 ---- */
 .pill.effort .ic { width: 14px; height: 14px; }
 .pill.effort.muted { color: var(--text-3); }
 .pill.nokey .lbl { text-decoration: underline dotted var(--warn); text-underline-offset: 3px; }
@@ -738,14 +738,14 @@ button.act-step:hover { background: var(--bg-hover); }
 .cat-row .cd { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 560px) { .add-form { grid-template-columns: 1fr; } }
 
-/* G9: computer control - screenshots under their tool row, the bigger view */
+/* computer control - screenshots under their tool row, the bigger view */
 .tool-shots { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px 28px; }
 .tool-shot { width: 240px; max-width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg-hover); cursor: zoom-in; }
 .shot-big { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px; border: 1px solid var(--line); }
 .modal-detail { white-space: pre-line; }
 
-/* ---------- G10: "/" and "@" lists, command output, compaction, the context ring, file chips, pins and unread ---------- */
+/* ---------- "/" and "@" lists, command output, compaction, the context ring, file chips, pins and unread ---------- */
 .pop.sug { max-width: none; min-width: 0; padding: 6px; overflow: auto; }
 .pop.sug .opt.sg { cursor: pointer; align-items: center; }
 .pop.sug .opt.sg.cur { background: var(--bg-hover); }
@@ -801,7 +801,7 @@ button.act-step:hover { background: var(--bg-hover); }
 .rn-in:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .rn-note { margin-top: 10px; font-size: 13px; color: var(--text-3); }
 
-/* G10: the 上下文 panel (right panel, third view) */
+/* the 上下文 panel (right panel, third view) */
 .ctxpanel { padding: 4px 2px 18px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
 .cp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cp-head .big { font-size: 16px; font-weight: 600; color: var(--text); }
@@ -838,7 +838,7 @@ button.act-step:hover { background: var(--bg-hover); }
 .cp-why { color: var(--text-3); font-size: 12px; flex: 1; min-width: 140px; }
 .pill.ctx.on { background: var(--bg-hover); }
 
-/* G10+: file cards under an answer, and the 预览 view of the right panel (wider while it shows) */
+/* file cards under an answer, and the 预览 view of the right panel (wider while it shows) */
 .fcards { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 .fcard { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; width: 290px; padding: 9px 12px; border-radius: 12px;
   border: 1px solid var(--line-strong); background: var(--bg-elev); text-align: left; cursor: pointer; color: var(--text); font: inherit; }
@@ -889,7 +889,7 @@ table.pv-sheet tbody th { position: sticky; left: 0; }
 .pv-text { white-space: pre-wrap; word-break: break-word; font-size: 12.5px; background: var(--bg-elev); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 @media (max-width: 760px) { .app.pv-wide { --panel-w: 94vw; } .fcard { width: 100%; } }
 
-/* ---- 设置 → 引擎: versions side by side, the upgrade job, the check report (DESIGN 9p) ---- */
+/* ---- 设置 → 引擎: versions side by side, the upgrade job, the check report ---- */
 .eg-ver { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
 .eg-ver-l { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .eg-job { border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; margin: 6px 0 12px; display: grid; gap: 6px; font-size: 13.5px; }
@@ -943,7 +943,7 @@ body.cap-off-branches .br, body.cap-off-effort .pill.effort, body.cap-off-contex
 .mem-pre { max-height: 320px; }
 .rule-t.warn-text { color: var(--warn, #b45309); }
 
-/* DESIGN 9w: skills and plugins */
+/* skills and plugins */
 .lib-review { border-color: var(--accent, #c96442); }
 .lib-skill { cursor: default; }
 label.lib-skill { cursor: pointer; }

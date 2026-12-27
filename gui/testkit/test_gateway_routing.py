@@ -1,6 +1,6 @@
 """Gateway routing tests (offline): profile id -> upstream + model, key isolation, fail-closed on anything unknown.
 
-    python -I -X utf8 -m unittest test_gateway_routing -v        (run from E:\\cc-free\\gui\\testkit)
+    python -I -X utf8 -m unittest test_gateway_routing -v        (run from gui\\testkit)
 
 Two FakeUpstream servers stand in for two providers (each insists on its own key). The REAL gateway.py runs as a subprocess.
 """

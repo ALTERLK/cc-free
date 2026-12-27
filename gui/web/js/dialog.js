@@ -71,6 +71,6 @@
   };
 
   CF.dialogOpen = () => open.length > 0;
-  /* G9: a screenshot from computer control, bigger (the thumbnail the backend kept) */
+  /* a screenshot from computer control, bigger (the thumbnail the backend kept) */
   CF.showImage = (src) => CF.dialog({ title: "截图", wide: true, body: [h("img", { class: "shot-big", src, alt: "截图" })] });
 })();

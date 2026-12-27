@@ -1,4 +1,4 @@
-"""DESIGN 9u: memory delivered with each message (recall.py), the experience pack and learned rules (experience.py), the
+"""Memory delivered with each message (recall.py), the experience pack and learned rules (experience.py), the
 finish check, compaction notes, the history tools (selftools.py), user-level memory - against fake models and the
 scripted engine. Free: no gateway, no API."""
 import json

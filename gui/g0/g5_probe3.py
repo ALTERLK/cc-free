@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""g5_probe3.py - G5 probe Q7 (offline, zero cost; same harness as g5_probe.py).
+"""g5_probe3.py - probe Q7 (offline, zero cost; same harness as g5_probe.py).
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g5_probe3.py
+    python -I -X utf8 gui\\g0\\g5_probe3.py
 
 Q7  the deny rules exactly as policy.deny_rules() writes them (forward slashes, 'X' and 'X/**', plus 'endpoint.env*'):
     do they hold for paths WITH SPACES (like ...\\Edge\\User Data) and does the trailing '*' cover endpoint.env.bak /
@@ -14,7 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from g5_probe import OUT, RES, RUN, Stack, allow, deny, dump, fw, put, turn  # noqa: E402
+from g5_probe import OUT, RES, RUN, Stack, deny, dump, fw, put, turn  # noqa: E402
 
 
 def q7(st):

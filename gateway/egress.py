@@ -1,4 +1,4 @@
-"""egress.py - the engine's only way out to the internet (cc-free DESIGN 9r). Stdlib only; runs inside gateway.py.
+"""egress.py - the engine's only way out to the internet. Stdlib only; runs inside gateway.py.
 
 cc-free.ps1 starts the engine with HTTPS_PROXY pointing here (NO_PROXY keeps 127.0.0.1, so the engine's own traffic to
 the gateway never comes this way). Every https connection the engine - or a command it runs - opens to the internet is a

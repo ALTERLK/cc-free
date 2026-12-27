@@ -1,4 +1,4 @@
-"""recall.py - DESIGN 9u 3a: deliver the memory that matters to this message, instead of waiting for the model to look.
+"""recall.py - deliver the memory that matters to this message, instead of waiting for the model to look.
 
 "Delivery, Not Storage" (arXiv 2607.20972): models almost never open their memory files on their own; memory the harness
 puts in front of them is used every time. So on every message (the UserPromptSubmit hook, hooks.py) the backend picks the

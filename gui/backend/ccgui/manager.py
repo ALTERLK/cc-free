@@ -2,7 +2,7 @@
 (rules.py), the backups taken before risky commands (backup.py), the engine's transcripts (history.py) and where each fork
 came from (branches.py).
 
-G6: the branch operations of a conversation (POST /api/branch/<id>/<op>) go to its open session (session.py) or, when no
+the branch operations of a conversation (POST /api/branch/<id>/<op>) go to its open session (session.py) or, when no
 engine has it open, work on the recorded transcript: switch / 回到这里 write the engine's explicit checkpoint (and put the
 files back with the engine's own --rewind-files); edit / retry do that and then continue it in a new engine. A fork is a new
 session that the engine starts with --fork-session (PROTOCOL.md 18)."""
@@ -21,7 +21,7 @@ from . import preview
 from .sidebar import MIN_WINDOW, SidebarStore
 from .branches import ForkStore
 from .config import MODES
-from .connectors import Connectors, ConnectorError
+from .connectors import Connectors
 from .procs import WINDOWS, kill_tree, spawn_kw
 from .filevault import FileVault, prompts_on
 from .history import History, one_line
@@ -59,27 +59,27 @@ class SessionManager:
         self.backups = BackupStore(cfg.gui_dir("backups"))
         self.history = History(cfg.config_home())    # the engine's transcripts (the server reads the same object)
         self.forks = ForkStore(cfg.gui_dir("branches.json"))
-        self.sidebar = SidebarStore(cfg.gui_dir("sidebar.json"))       # G10: your own names and pins
+        self.sidebar = SidebarStore(cfg.gui_dir("sidebar.json"))       # your own names and pins
         self.history.names = lambda: self.sidebar.all()[0]
-        self.picker = FilePicker()                    # G10: the "@" file list
+        self.picker = FilePicker()                    # the "@" file list
         self.vault = FileVault(cfg.config_home(), cfg.gui_dir("file-vault"))
-        self.models = ModelConfig(cfg.profiles_file, cfg.keys_dir())     # G7: providers, models, keys (write-only)
-        # G8: connectors (GitHub ...): options in gui\connectors.json, tokens write-only in keys\<id>.token
+        self.models = ModelConfig(cfg.profiles_file, cfg.keys_dir())     # providers, models, keys (write-only)
+        # connectors (GitHub ...): options in gui\connectors.json, tokens write-only in keys\<id>.token
         self.connectors = Connectors(cfg.gui_dir("connectors.json"), cfg.keys_dir(), urls=cfg.connector_urls, python=cfg.python,
                                      computer_args=cfg.computer_args)
         # the memory helper (memory.py): after each turn a cheap model saves what is worth remembering, like Claude does
         self.memory = MemoryService(cfg, self.history, complete=getattr(cfg, "memory_complete", None),
                                     default_profile=lambda: self.default_profile)
         self.memory.notify = self._memory_notice
-        # DESIGN 9t: in 自动 a model decides the actions the rules can not call routine (autojudge.py)
+        # in 自动 a model decides the actions the rules can not call routine (autojudge.py)
         self.judge = AutoJudge(cfg, complete=getattr(cfg, "judge_complete", None), default_profile=lambda: self.default_profile)
-        # DESIGN 9u: experience (seed pack, learned rules) + memory delivery; learns with the memory helper's model
-        # DESIGN 9v: the prompt rewrite (✨) and the context for vague messages; the rewrite uses the memory helper's model
+        # experience (seed pack, learned rules) + memory delivery; learns with the memory helper's model
+        # the prompt rewrite (✨) and the context for vague messages; the rewrite uses the memory helper's model
         self.enhancer = Enhancer(cfg, self.history, complete=getattr(cfg, "enhance_complete", None),
                                  default_profile=lambda: self.memory.settings()["profile_used"])
         self.experience = Experience(cfg, self.history, complete=getattr(cfg, "experience_complete", None),
                                      default_profile=lambda: self.memory.settings()["profile_used"])
-        # DESIGN 9w: skills and plugins (skills.py), the web search for models whose own WebSearch can not work
+        # skills and plugins (skills.py), the web search for models whose own WebSearch can not work
         self.library = Library(cfg, fetch=getattr(cfg, "library_fetch", None))
         self.websearch = WebSearch(cfg, post=getattr(cfg, "search_post", None), get=getattr(cfg, "search_get", None))
         self.created = collections.OrderedDict()     # create request id -> session id
@@ -222,7 +222,7 @@ class SessionManager:
         return prof, cwd, mode, incognito, resume
 
     def _open(self, prof, cwd, mode, incognito, resume, fork=None, effort=None, connectors=None, window=None):
-        if not isinstance(connectors, list):                    # G8: a new conversation starts with the default ones
+        if not isinstance(connectors, list):                    # a new conversation starts with the default ones
             try:
                 connectors = self.connectors.defaults()
             except Exception:
@@ -247,7 +247,7 @@ class SessionManager:
             s.native = not prof.legacy and self.models.protocol_of(prof.upstream) == "anthropic"
         except Exception:                             # noqa: BLE001 - an unreadable profiles.json: the converted path
             s.native = False
-        # G10: the auto-compact window chosen in the context panel - asked for now, else the one this conversation (or the
+        # the auto-compact window chosen in the context panel - asked for now, else the one this conversation (or the
         # one it was forked from) had; never one larger than this model takes
         if not (isinstance(window, int) and not isinstance(window, bool)):
             window = self.sidebar.window(resume or (fork or {}).get("from") or "") if (resume or fork) else None
@@ -284,11 +284,11 @@ class SessionManager:
         out = []
         for s in sorted(items, key=lambda s: -s.last_activity):
             snap = s.snapshot()
-            snap["pinned"] = pins.get(s.id)                   # G10: the sidebar's 置顶 group
+            snap["pinned"] = pins.get(s.id)                   # the sidebar's 置顶 group
             out.append(snap)
         return out
 
-    # ---- G10: your names and pins, the "@" list -----------------------------------------------------------------
+    # ---- your names and pins, the "@" list -----------------------------------------------------------------
     def _engine_title(self, sid, title):
         """A /rename typed by hand (the engine renamed it): remember it as the conversation's own name."""
         with self.lock:
@@ -361,7 +361,7 @@ class SessionManager:
                 root = meta.get("cwd") or self.cfg.work_dir
         return os.path.abspath(root or self.cfg.work_dir)
 
-    # ---- G10+: file previews (preview.py) ----------------------------------------------------------------------------
+    # ---- file previews (preview.py) ----------------------------------------------------------------------------
     def _preview_file(self, sid, path):
         roots = [self._pick_root(sid)]
         with self.lock:
@@ -407,7 +407,7 @@ class SessionManager:
         return {"ok": True}
 
     def locate(self, sid, files):
-        """G10: files dragged into the page -> "@path"s (filepick.locate). Besides the project: Desktop, Downloads, Documents
+        """Files dragged into the page -> "@path"s (filepick.locate). Besides the project: Desktop, Downloads, Documents
         (also under OneDrive). Never a key-like name; nothing is read, only names, sizes and times are compared."""
         if not isinstance(files, list) or not files or len(files) > 20:
             raise SessionError("bad_files", "files 要是 1-20 个文件的列表")
@@ -430,7 +430,7 @@ class SessionManager:
         return {"items": out, "root": root}
 
     def files(self, sid, q=""):
-        """G10: the "@" list - an open conversation's folder; a recorded one's (where it will go on); with no id the work dir."""
+        """The "@" list - an open conversation's folder; a recorded one's (where it will go on); with no id the work dir."""
         root = None
         if sid:
             sid = str(sid).lower()
@@ -449,7 +449,7 @@ class SessionManager:
         return self.picker.find(root, q)
 
     def commands_known(self):
-        """G10: the slash commands of the newest open engine (a new conversation's menu before its engine is up)."""
+        """The slash commands of the newest open engine (a new conversation's menu before its engine is up)."""
         with self.lock:
             items = sorted(self.sessions.values(), key=lambda s: -s.last_activity)
         for s in items:
@@ -488,7 +488,7 @@ class SessionManager:
         if self.gateway is not None:
             self.gateway.stop()
 
-    # ---- branches (G6, PROTOCOL.md 18) -----------------------------------------------------------------------
+    # ---- branches (PROTOCOL.md 18) -----------------------------------------------------------------------
     def branch(self, sid, op, b):
         """POST /api/branch/<sid>/<op>: on the open session when there is one, else on the recorded conversation. -> a dict;
         'live' says whether an engine has the conversation open afterwards ('snapshot': the session to show)."""
@@ -618,7 +618,7 @@ class SessionManager:
                 cwd, prof = o.cwd, profile_id or o.profile.id
                 mode = mode or o.mode
                 effort = effort or o.effort
-                conns = [c for c in o.connectors if c != "computer"]     # G9: never carried into a fork
+                conns = [c for c in o.connectors if c != "computer"]     # never carried into a fork
             else:
                 cwd, prof = meta.get("cwd") or None, profile_id
             fork = {"from": origin, "at": at, "whole": at == info["tree"].leaf}
@@ -699,7 +699,7 @@ class SessionManager:
                 s.reload_rules()
         return {"removed": removed}
 
-    # ---- G8: connectors -----------------------------------------------------------------------------------------
+    # ---- connectors -----------------------------------------------------------------------------------------
     def connectors_changed(self):
         """Settings changed a connector (token, read only / read-write, toolsets): open conversations that have it on
         get the new configuration at once (a removed token switches it off there)."""

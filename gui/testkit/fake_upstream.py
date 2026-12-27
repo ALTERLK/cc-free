@@ -17,7 +17,7 @@ Directives are only honoured when the request carries tools (the engine's main l
 always put a directive in follow-up prompts after an interrupted/denied turn (e.g. [[say: ok]]). Without a directive the
 answer is "mock-ok upstream=<name> model=<m> msgs=<n>".
 Every request is recorded in FakeUpstream.requests (and served at GET /_log) so tests can assert on what arrived
-(G7 adds: images per message, reasoning_effort, the text of tool messages). GET /models serves FakeUpstream.catalog.
+(also the images per message, reasoning_effort, the text of tool messages). GET /models serves FakeUpstream.catalog.
 """
 import argparse
 import json
@@ -69,8 +69,8 @@ class FakeUpstream:
     def __init__(self, port=0, name="fake", expect_key=None, token_delay=0.25, catalog=None, catalog_needs_key=False):
         self.name, self.expect_key, self.token_delay = name, expect_key, token_delay
         self.catalog, self.catalog_needs_key = catalog, catalog_needs_key
-        self.native = False                  # DESIGN 9s: also answer Anthropic's /messages (a native provider)
-        self.reject_reasoning = False        # DESIGN 9s: answer 400 when reasoning is sent back (a provider that does not take it)
+        self.native = False                  # also answer Anthropic's /messages (a native provider)
+        self.reject_reasoning = False        # answer 400 when reasoning is sent back (a provider that does not take it)
         self.requests, self.lock = [], threading.Lock()
         owner = self
 
@@ -186,7 +186,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._json(200, {"status": "ok", "name": o.name})
 
     def _native(self, o, body):
-        """DESIGN 9s: an Anthropic-format provider (/messages, x-api-key): records the request, answers one text block."""
+        """An Anthropic-format provider (/messages, x-api-key): records the request, answers one text block."""
         rec = {"t": time.time(), "native": True, "model": body.get("model"), "stream": bool(body.get("stream")),
                "key": self.headers.get("x-api-key"), "version": self.headers.get("anthropic-version"),
                "keys": sorted(body), "system": body.get("system"), "thinking": body.get("thinking"),

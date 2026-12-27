@@ -118,14 +118,14 @@ class Transcript:
         self.last = keep
         return self
 
-    # -- branches (G6): the engine's tree of rows and its checkpoints -------------------------------------------
+    # -- branches: the engine's tree of rows and its checkpoints -------------------------------------------
     def at(self, uuid_):
         """The next line hangs below this row (None: a new root) - how an edit / retry / 回到这里 continues."""
         self.last = uuid_
         return self
 
     def mark(self):
-        """uuid of the last conversation line written."""
+        """Uuid of the last conversation line written."""
         return self.last
 
     def checkpoint(self, leaf, explicit=True, last_prompt="x"):

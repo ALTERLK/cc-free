@@ -1,4 +1,4 @@
-"""G9: computer control - cc-free's own MCP server (gui\\computer\\computer_mcp.py) on a FAKE desktop (nothing real is
+"""Computer control - cc-free's own MCP server (gui\\computer\\computer_mcp.py) on a FAKE desktop (nothing real is
 clicked or typed), the computer connector, its permission tiers, screenshot thumbnails, and the stop (STOP_MARK ->
 the conversation's connector switched off)."""
 import json
@@ -138,7 +138,7 @@ class Server(unittest.TestCase):
         self.assertEqual(parse_combo("Ctrl+Shift+T"), [0x11, 0x10, 0x54])
 
     def test_secret_windows_are_blacked_out_and_never_driven(self):
-        """G9 real run 2026-11-25: Notepad reopened endpoint.env and the model typed into it. Now such a window is black in
+        """Real run 2026-11-25: Notepad reopened endpoint.env and the model typed into it. Now such a window is black in
         every picture, refused for clicks / typing / keys, and only ctrl+n / ctrl+t (a new document) work in front of it."""
         spec = {"screen": [2560, 1440], "foreground": 0, "windows": [
             {"app": "notepad", "title": "*endpoint.env - Notepad", "rect": [200, 150, 1400, 900], "text": "KEY=abc"},

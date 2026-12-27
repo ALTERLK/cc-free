@@ -2,7 +2,7 @@
 """seed_history.py - writes a handful of synthetic conversations (in the engine's transcript format) into a SCRATCH engine home so
 the history UI (sidebar groups, search, open, export, delete, settings) has something to show. Free and offline.
 
-    python -I -X utf8 E:\\cc-free\\gui\\testkit\\seed_history.py --work <the dev server's "work dir">   [--no-long]
+    python -I -X utf8 gui\\testkit\\seed_history.py --work <the dev server's "work dir">   [--no-long]
 
 The scratch home is the sibling of the work dir (work-X -> home-X). Refuses to write anywhere outside gui\\testkit\\run, and never
 touches the real config dir. Prints the ids it created (and which file times were made old on purpose)."""

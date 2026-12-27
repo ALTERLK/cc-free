@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from support import Collector, Env, PROFILES, is_, until  # noqa: E402
+from support import Collector, Env, is_, until  # noqa: E402
 from ccgui.config import Config  # noqa: E402
 from ccgui.session import SessionError  # noqa: E402
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe9.py - G10 probe 9 (offline, zero cost): does a window changed while the engine runs really move the AUTO
+"""g10_probe9.py - probe 9 (offline, zero cost): does a window changed while the engine runs really move the AUTO
 compaction? The fake model reports prompt_tokens = len(messages json) / 4, so a ~520 KB message is ~130k tokens: under a
 400k window's threshold (367k), over a 150k window's (117k).
   X: --autocompact 400000, big turn, apply_flag_settings window 150000 (in memory), small turn -> compacts?

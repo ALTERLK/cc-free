@@ -1,8 +1,8 @@
-"""G7 gateway tests (offline): providers declared in profiles.json with their key in a file, hot reload, the vision model
+"""Gateway tests (offline): providers declared in profiles.json with their key in a file, hot reload, the vision model
 for turns with new images, images moved out of tool results, effort levels, thinking text, the per-model output limit and
 the /_cc management interface.
 
-    python -X utf8 -m unittest test_gateway_g7 -v        (run from E:\\cc-free\\gui\\testkit)
+    python -X utf8 -m unittest test_gateway_providers -v        (run from gui\\testkit)
 
 Two FakeUpstream servers stand in for 4SAPI (endpoint.env) and AnonRouter (profiles.json + key file). The REAL gateway.py
 runs as a subprocess with its own env file in testkit\\run, so its keys folder and admin file are next to that env file.
@@ -40,7 +40,7 @@ def text(t):
     return {"type": "text", "text": t}
 
 
-class G7(unittest.TestCase):
+class Providers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.A = FakeUpstream(0, name="A", expect_key="keyA").start()                       # 4SAPI: key in endpoint.env

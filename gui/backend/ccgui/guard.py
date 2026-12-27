@@ -5,7 +5,7 @@ Per turn (reset at every result):
   stops the turn: the model is retrying blindly. A failing test run between edits is normal work and does not count.
 - the same call denied SAME_DENY times (by the user, by the policy, or by the engine's own deny rules) stops the turn.
 - after AUTO_CAP automatic allows in one turn, the rest of the turn is asked about card by card again.
-- the auto-mode judge (autojudge.py, DESIGN 9t): after JUDGE_STREAK blocks in a row, or JUDGE_TOTAL in one turn, the next
+- the auto-mode judge (autojudge.py): after JUDGE_STREAK blocks in a row, or JUDGE_TOTAL in one turn, the next
   block becomes a card instead (like Claude Code's auto mode: the person decides once the model keeps hitting the wall).
 What to do about it is the session's job (notice + interrupt); this class only counts."""
 import json

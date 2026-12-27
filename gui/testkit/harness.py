@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """harness.py - drive the REAL Claude Code engine and the REAL gateway against the OFFLINE fake upstream.
 
-No API key, no internet, no cost: engine -> gateway (127.0.0.1) -> FakeUpstream (127.0.0.1). Used by the G0 protocol
-probes and by the backend's end-to-end tests. Everything it writes lives under E:\\cc-free\\gui\\testkit\\run\\ and the
+No API key, no internet, no cost: engine -> gateway (127.0.0.1) -> FakeUpstream (127.0.0.1). Used by the protocol
+probes and by the backend's end-to-end tests. Everything it writes lives under gui\\testkit\\run\\ and the
 engine runs with its own config dir there, so the real history in %USERPROFILE%\\.cc-free is never touched.
 
     python -I -X utf8 harness.py        # smoke test: one turn through the whole chain
@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from fake_upstream import FakeUpstream  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(HERE))     # the cc-free root (E:\cc-free on Windows)
+ROOT = os.path.dirname(os.path.dirname(HERE))     # the cc-free root
 BAT = os.path.join(ROOT, "cc-free.bat")
 GATEWAY = os.path.join(ROOT, "gateway", "gateway.py")
 RUN = os.path.join(HERE, "run")
@@ -205,7 +205,7 @@ class Engine:
 
 
 class Stack:
-    """fake upstream + real gateway on free loopback ports + a private engine config/work dir."""
+    """Fake upstream + real gateway on free loopback ports + a private engine config/work dir."""
 
     def __init__(self, tag="t", upstream=None, profiles=None, gw_args=()):
         """profiles: optional dict written as profiles.json next to this stack's own endpoint.env (the gateway and the
@@ -233,7 +233,7 @@ class Stack:
         env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
         self.gw = subprocess.Popen([sys.executable, "-I", "-X", "utf8", GATEWAY, "--port", str(self.gw_port),
                                     "--env", self.env_file, "--log", self.gw_log,
-                                    # G7: the same keys folder / admin file the GUI backend uses for CC_FREE_HOME=self.home
+                                    # the same keys folder / admin file the GUI backend uses for CC_FREE_HOME=self.home
                                     "--keys-dir", os.path.join(self.home, "keys"),
                                     "--admin-file", os.path.join(self.home, "gui", "gateway-admin.json")] + list(gw_args),
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, **spawn_kw())

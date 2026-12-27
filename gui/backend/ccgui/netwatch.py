@@ -1,4 +1,4 @@
-"""Which outside addresses do the engine's processes connect to? (DESIGN 9r) Used by the engine compatibility check next to
+"""Which outside addresses do the engine's processes connect to? Used by the engine compatibility check next to
 the egress guard's record: the guard sees every connection that goes through HTTPS_PROXY, this sees the ones that do not
 (a client that ignores the proxy would connect straight out).
 
@@ -50,7 +50,7 @@ def image_path(pid):
 
 
 def outside_rows(text):
-    """netstat -ano text -> [(remote, state, pid)] for connections whose remote end is not loopback."""
+    """Netstat -ano text -> [(remote, state, pid)] for connections whose remote end is not loopback."""
     out = []
     for line in (text or "").splitlines():
         m = ROW.match(line)

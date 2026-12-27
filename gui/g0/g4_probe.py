@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""g4_probe.py - G4 probe: what does the engine's file checkpointing do in headless mode? (offline, zero cost)
+"""g4_probe.py - probe: what does the engine's file checkpointing do in headless mode? (offline, zero cost)
 
 Real Claude Code 2.1.328 + real gateway + the offline fake model (testkit\\harness.py). Everything lives under
 gui\\testkit\\run\\; the real %USERPROFILE%\\.cc-free is never touched.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g4_probe.py
+    python -I -X utf8 gui\\g0\\g4_probe.py
 
 P1  with CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true: the fake model edits a file; then the control request
     rewind_files {user_message_id, dry_run} and the real rewind -> is the file back? where are the backups?
@@ -52,7 +52,7 @@ def read(path):
 
 
 def user_uuid(events, marker):
-    """uuid of the engine's replay echo of OUR user message (the one whose text contains marker)."""
+    """Uuid of the engine's replay echo of OUR user message (the one whose text contains marker)."""
     for ev in events:
         if ev.get("type") != "user":
             continue

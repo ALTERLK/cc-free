@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe7.py - G10 probe 7 (offline, zero cost): the engine's own "/autocompact [auto|<tokens>]" command.
+"""g10_probe7.py - probe 7 (offline, zero cost): the engine's own "/autocompact [auto|<tokens>]" command.
 Does it change the window of a RUNNING engine (get_context_usage before / after)? What does it print? Does it write a
 settings file (which would leak into every other conversation)? Also records the shape of get_context_usage's lists
 (categories with isDeferred, memoryFiles, mcpTools, skills...) for the context panel.

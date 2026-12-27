@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h5_probe.py - offline, zero cost (DESIGN 9w, plan phase 5): how the engine takes skills and plugins.
+"""h5_probe.py - offline, zero cost: how the engine takes skills and plugins.
 
 Real engine + real gateway + the fake upstream. No API key, no internet, nothing is downloaded.
 
@@ -9,7 +9,7 @@ Real engine + real gateway + the fake upstream. No API key, no internet, nothing
      server starts and its tool works, how the names look.
   C  --disallowedTools WebSearch: is the tool gone from the model's request?
   D  B without --strict-mcp-config: does the plugin's MCP server start then?
-  E  the way cc-free does it (DESIGN 9w): strict MCP, the plugin's hooks file set aside, cc-free's in-process server
+  E  the way cc-free does it: strict MCP, the plugin's hooks file set aside, cc-free's in-process server
      from --mcp-config, the plugin's server added with mcp_set_servers, --disallowedTools WebSearch. Does the in-process
      server survive mcp_set_servers, do both tools work, does the set-aside hook stay quiet, is the skill still there?
      (2.1.332: NO - mcp_set_servers removes the --mcp-config "sdk" server; PROTOCOL.md 26)
@@ -17,7 +17,7 @@ Real engine + real gateway + the fake upstream. No API key, no internet, nothing
   G  a project folder inside the cc-free repository (no .git of its own): does the model's request carry the git status
      of the cc-free repository, and does --settings {"includeGitInstructions": false} take it out?
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\h5_probe.py [A|B|C|D|E ...]
+    python -I -X utf8 gui\\g0\\h5_probe.py [A|B|C|D|E ...]
 Results: g0\\results\\h5_probe.json."""
 import json
 import os

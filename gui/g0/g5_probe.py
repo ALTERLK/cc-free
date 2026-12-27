@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""g5_probe.py - G5 probe: permission suggestions, "always allow" rules, deny patterns, queued-message controls.
+"""g5_probe.py - probe: permission suggestions, "always allow" rules, deny patterns, queued-message controls.
 Offline, zero cost: real Claude Code 2.1.328 + real gateway + the scripted fake model (testkit\\harness.py). Every file it
 touches lives under gui\\testkit\\run\\ (the "secret" files are fake one-liners made here); the real .cc-free is never used.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g5_probe.py [q1] [q2] [q3] [q4]      (default: all)
+    python -I -X utf8 gui\\g0\\g5_probe.py [q1] [q2] [q3] [q4]      (default: all)
 
 Q1  which actions ask in manual mode, and what the engine suggests with each ask (permission_suggestions etc.)
 Q2  answering allow + updatedPermissions with destination "session": the engine's own rules, our exact / wildcard rules,

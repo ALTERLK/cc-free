@@ -1,4 +1,4 @@
-"""hooks.py - the engine's hook callbacks, answered by the backend itself (PROTOCOL.md 25, DESIGN 9t).
+"""hooks.py - the engine's hook callbacks, answered by the backend itself (PROTOCOL.md 25).
 
 `initialize.hooks` registers callback ids per event; the engine then sends control_request {subtype: "hook_callback",
 callback_id, input} and waits for the hook's JSON output as the answer. No extra process, nothing written to disk.
@@ -89,7 +89,7 @@ def _ctx(event, text):
 
 
 class HookHub:
-    """What the session registers in initialize, and how each callback is answered. `host` (the session, DESIGN 9u) may
+    """What the session registers in initialize, and how each callback is answered. `host` (the session) may
     answer: on_prompt(input) -> context, on_pre_tool(input) -> context, on_stop(input) -> reason to keep going or None,
     on_precompact(input), on_session_start(input) -> context. A host method that raises is treated as "nothing"."""
 

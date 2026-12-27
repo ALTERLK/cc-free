@@ -3,7 +3,7 @@
 so the front-end in gui\\web can be looked at (and screenshotted) in a browser. Free: no key, no internet, nothing leaves
 127.0.0.1. Everything it writes (engine history included) lives under gui\\testkit\\run\\.
 
-    python -I -X utf8 E:\\cc-free\\gui\\testkit\\dev_server.py [--port 4021] [--token dev-token] [--gateway-down]
+    python -I -X utf8 gui\\testkit\\dev_server.py [--port 4021] [--token dev-token] [--gateway-down]
 
 Open http://127.0.0.1:<port>/?token=<token> and steer the fake model with directives inside your messages (fake_upstream.py):
     [[say:hello]]   [[bash:dir]]   [[seq: tool:mcp__github__search_issues|{"query": "bug"} ;; say: found]]   [[seq: read:calc.py ;; edit:calc.py|a - b|a + b ;; bash:python -m unittest]]   [[slow:30]]
@@ -64,12 +64,12 @@ class DevGateway:
         self.up = True
         return self.status()
 
-    def restart(self):                            # G7: Settings -> "重启网关" (the stack's gateway itself keeps running)
+    def restart(self):                            # Settings -> "重启网关" (the stack's gateway itself keeps running)
         return self.ensure()
 
 
 def dev_judge(profile, system, user, purpose):
-    """DESIGN 9t preview: a stand-in for the auto-mode judge - blocks a push the user did not ask for, allows the rest."""
+    """A stand-in for the auto-mode judge - blocks a push the user did not ask for, allows the rest."""
     action = user.split("<action", 1)[-1]
     asked = user.split("</user_messages>", 1)[0]
     block = "push" in action and "推" not in asked
@@ -80,7 +80,7 @@ def dev_judge(profile, system, user, purpose):
 
 
 def dev_learn(profile, system, user, purpose):
-    """DESIGN 9u preview: a stand-in for the experience learner - a correction about paths gives a rule, others none."""
+    """A stand-in for the experience learner - a correction about paths gives a rule, others none."""
     sig = user.split("Signals:", 1)[-1].split("New part of the conversation:", 1)[0]
     rules = []
     if "corrected" in sig:
@@ -90,7 +90,7 @@ def dev_learn(profile, system, user, purpose):
 
 
 def dev_enhance(profile, system, user, purpose):
-    """DESIGN 9v preview: a stand-in for the ✨ rewrite - names the files of the project the draft seems to mean."""
+    """A stand-in for the ✨ rewrite - names the files of the project the draft seems to mean."""
     draft = user.rsplit("<draft>", 1)[-1].split("</draft>", 1)[0].strip()
     files = [f for f in ("calc.py", "test_calc.py") if f in user]
     text = "%s\n\n- 相关文件：%s\n- 完成标准：运行 python -m unittest test_calc 全部通过\n- 只改和这件事有关的代码" % (
@@ -100,7 +100,7 @@ def dev_enhance(profile, system, user, purpose):
 
 
 def dev_search_post(url, body, headers, timeout):
-    """DESIGN 9w preview: a stand-in search service (博查 / Tavily shape) - nothing leaves the computer."""
+    """A stand-in search service (博查 / Tavily shape) - nothing leaves the computer."""
     q = body.get("query") or ""
     hits = [{"name": "Python 3.14 发布说明", "url": "https://docs.python.org/3.14/whatsnew/3.14.html", "summary": "关于 %s 的结果（离线替身）" % q,
              "datePublished": "2026-10-07T00:00:00Z"},
@@ -116,7 +116,7 @@ def dev_search_get(url, headers, timeout):
 
 
 def dev_samples(base):
-    """DESIGN 9w preview: folders to install from in Settings -> 技能和插件, and a fake "GitHub" (a marketplace zip)."""
+    """Folders to install from in Settings -> 技能和插件, and a fake "GitHub" (a marketplace zip)."""
     def put(rel, text):
         path = os.path.join(base, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -164,8 +164,8 @@ def main():
     for name, text in SEED.items():
         with open(os.path.join(stack.work, name), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-    mcp = FakeMcp()                              # G8: a stand-in for GitHub's MCP server (any token is accepted)
-    # G9: computer control on a FAKE desktop - the preview never clicks or types on the real screen
+    mcp = FakeMcp()                              # a stand-in for GitHub's MCP server (any token is accepted)
+    # computer control on a FAKE desktop - the preview never clicks or types on the real screen
     desk = os.path.join(stack.cfg_dir, "desktop.json")
     with open(desk, "w", encoding="utf-8") as fh:
         json.dump({"screen": [2560, 1440], "foreground": 0, "windows": [
@@ -186,7 +186,7 @@ def main():
             fh.write("---\nname: %s\ndescription: %s\nmetadata:\n  type: %s\n---\n\n%s\n" % (name, desc, typ, body))
     with open(os.path.join(mem, "MEMORY.md"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("- [Reply in Chinese](reply-in-chinese.md) — 回复用中文\n- [Demo project](demo-project.md) — Python 3.12\n")
-    # DESIGN 9u: memory the real engine's project folder and the user-level folder hold, delivered with matching messages
+    # memory the real engine's project folder and the user-level folder hold, delivered with matching messages
     for folder, notes in ((os.path.join(cfg.config_home(), "projects", re.sub(r"[^A-Za-z0-9]", "-", stack.work), "memory"),
                            [("calc-sub-bug.md", "calc-sub-bug", "project", "calc.py 的 add 以前写成了减法",
                              "calc.py 里 add() 曾经误写成 a - b，test_calc.py 的 test_add 会抓到。")]),

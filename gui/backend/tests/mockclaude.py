@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scripted stand-in for the Claude Code engine (test support): same stream-json protocol, no network, no cost.
 
-It copies the behaviour G0 / G5 measured on the real engine (PROTOCOL.md): init per turn, replay echo, one assistant
+It copies the behaviour measured on the real engine (PROTOCOL.md): init per turn, replay echo, one assistant
 event per block, sequential permission asks, echoing of host control_responses, interrupt semantics, mode / model
 switches, --settings allow / deny rules, "总是允许" through updatedPermissions (destination session), queued messages
 with uuids (command_lifecycle, cancel_async_message, interrupt send_now / cancel_queued).
@@ -17,27 +17,27 @@ Directives in the user's text drive it:
   [[bgagent: SECONDS]]      an Agent call that goes on in the background (2.1.328's default, PROTOCOL.md 17): task_started,
                             an immediate "async_launched" result, "mock-done"; SECONDS later task_notification, then a turn
                             of the engine's own (init, no echo) that answers "noted"
-  [[chain]]                 answer "chain: A | B | ..." - the heads of your messages the model would see (G6 tests)
+  [[chain]]                 answer "chain: A | B | ..." - the heads of your messages the model would see
   [[strange]]               send a control_request of a kind no host knows, answer "strange: <subtype of the host's
-                            answer>" or "strange: no answer" after 5 s (DESIGN 9r)
-  [[images]]                answer "images: N" - how many image blocks the message carried (G7)
+                            answer>" or "strange: no answer" after 5 s
+  [[images]]                answer "images: N" - how many image blocks the message carried
   [[effort]]                answer "effort: <level>" - the effort level the next request would carry (--effort /
-                            apply_flag_settings, G7)
+                            apply_flag_settings)
   [[mcp]]                   answer "mcp: <name>=<url> ..." - the MCP servers the engine has now (--mcp-config /
-                            mcp_set_servers, G8); calling a tool mcp__<server>__<tool> of a server it does not have fails
-  [[via: NAME]]             answer "seen" as if the model NAME had answered (the gateway's vision model, G7)
+                            mcp_set_servers); calling a tool mcp__<server>__<tool> of a server it does not have fails
+  [[via: NAME]]             answer "seen" as if the model NAME had answered (the gateway's vision model)
   [[hookctx]]               answer "hookctx: <additionalContext the host's PostToolUse hooks returned> | ..." or
-                            "hookctx: none" (initialize.hooks, DESIGN 9t)
+                            "hookctx: none" (initialize.hooks)
   anything else             "mock: <text>"
 Tool inputs: Bash {"_fail": true} returns an error result; WebFetch {"_page": TEXT} returns TEXT as the page.
-Hooks registered in initialize (DESIGN 9t/9u), like the engine: UserPromptSubmit before each message, PreToolUse before and
+Hooks registered in initialize, like the engine: UserPromptSubmit before each message, PreToolUse before and
 PostToolUse after each tool (matcher = a regex on the tool name), Stop before each successful result (a "block" makes the
 mock say "mock-continued" and ask Stop again with stop_hook_active), PreCompact / SessionStart(compact) around /compact.
 transcript_path is <MOCK_HOME>\\projects\\<folder>\\<id>.jsonl, or <cwd>\\.mock-transcripts\\<id>.jsonl without MOCK_HOME.
 An --mcp-config server of type "sdk" is the host's own: its tools are called with control_request mcp_message.
 Environment: MOCK_INIT_DELAY=<seconds> delays the answer to `initialize` (the real engine needs ~3 s).
 
-G6 (PROTOCOL.md 18), only with MOCK_HOME=<config dir>: a transcript like the engine's in <MOCK_HOME>\\projects\\<folder>\\<id>.jsonl
+PROTOCOL.md 18, only with MOCK_HOME=<config dir>: a transcript like the engine's in <MOCK_HOME>\\projects\\<folder>\\<id>.jsonl
 (rows with uuid / parentUuid, the uuid we send is the prompt row's, a last-prompt line after each turn); --resume picks the
 branch like the engine (the last explicit checkpoint with no row after it, else the last row written); --resume-session-at
 (refused off the loaded chain), --fork-session (the new file is written with the first message); with
@@ -74,7 +74,7 @@ STATE = {"hooks": {}, "hook_ctx": [], "mode": MODE, "model": MODEL, "cancel": th
 
 
 def _load_mcp():
-    """G8: the servers from --mcp-config (a file)."""
+    """The servers from --mcp-config (a file)."""
     p = flag("--mcp-config")
     if not p:
         return {}
@@ -83,11 +83,11 @@ def _load_mcp():
 
 
 STATE["mcp"] = _load_mcp()
-STDIO = {}                                              # G9: running stdio MCP servers {name: (config, Popen)}
+STDIO = {}                                              # running stdio MCP servers {name: (config, Popen)}
 
 
 def stdio_call(name, cfg, tool, args):
-    """G9: call a tool of a stdio MCP server (started once, kept running like the real engine does)."""
+    """Call a tool of a stdio MCP server (started once, kept running like the real engine does)."""
     cur = STDIO.get(name)
     if cur is None or cur[0] != cfg or cur[1].poll() is not None:
         stdio_stop(name)
@@ -152,7 +152,7 @@ def err(rid, text, code=None):
                                                        **({"error_code": code} if code else {}))})
 
 
-# ---- G6: the transcript (only with MOCK_HOME) -----------------------------------------------------------------
+# ---- the transcript (only with MOCK_HOME) -----------------------------------------------------------------
 HOME = os.environ.get("MOCK_HOME")
 CHECKPOINTS = os.environ.get("CC_FREE_FILE_CHECKPOINTS") == "1"
 
@@ -775,7 +775,7 @@ def run_tool(name, inp, tool_id):
         apply_updates(updates)
         return True
     if name == "Write" and HOME and CHECKPOINTS and inp.get("file_path") and inside(inp["file_path"], CWD):
-        p = abs_path(inp["file_path"])                  # G6 tests: a real write, so files can be put back
+        p = abs_path(inp["file_path"])                  # tests: a real write, so files can be put back
         FILES.before_write(p)
         with open(p, "w", encoding="utf-8", newline="") as fh:
             fh.write(inp.get("content", ""))
@@ -891,7 +891,7 @@ def turn(text, u=None):
           "mock_settings": SETTINGS, "mock_session_rules": list(SESSION_RULES), "uuid": uid(),
           # like the real engine: its auto-memory folder (only when the mock keeps transcripts)
           **({"memory_paths": {"auto": os.path.join(HOME, "projects", project_folder(CWD), "memory") + "\\"}} if HOME else {})})
-    if text.startswith("/") and local_command(text):         # G10: a slash command that runs in the engine itself
+    if text.startswith("/") and local_command(text):         # a slash command that runs in the engine itself
         return
     if text == AUTO_TURN:                          # no echo: nothing of ours started it
         say("noted")
@@ -953,7 +953,7 @@ def turn(text, u=None):
         say(reply)
         result(True, text=reply)
         return
-    if kind == "images":                           # G7: how many pictures (image blocks) the message carried
+    if kind == "images":                           # how many pictures (image blocks) the message carried
         c = STATE.get("content")
         n = sum(1 for x in c if isinstance(x, dict) and x.get("type") == "image") if isinstance(c, list) else 0
         say("images: %d" % n)
@@ -1130,7 +1130,7 @@ def handle_control(ev):
             ok(rid, {"mode": m})
         else:
             err(rid, "bad mode")
-    elif st == "set_max_thinking_tokens":        # DESIGN 9s: 0 = thinking off, null = back to the default
+    elif st == "set_max_thinking_tokens":        # 0 = thinking off, null = back to the default
         STATE["thinking"] = "off" if rq.get("max_thinking_tokens") == 0 else "on"
         ok(rid, {})
     elif st == "apply_flag_settings":

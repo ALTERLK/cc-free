@@ -1,4 +1,4 @@
-"""DESIGN 9v: prompt help (enhance.py) - the ✨ rewrite with a fake model, the context for vague messages through the
+"""Prompt help (enhance.py) - the ✨ rewrite with a fake model, the context for vague messages through the
 scripted engine, and the /api/prompt routes. Free: no gateway, no API."""
 import json
 import os

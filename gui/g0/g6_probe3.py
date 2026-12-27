@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""g6_probe3.py - G6 probe, part 3 (offline, zero cost): the message uuid cc-free gives the engine.
+"""g6_probe3.py - probe, part 3 (offline, zero cost): the message uuid cc-free gives the engine.
 
 Real Claude Code 2.1.328 + real gateway + the offline fake model (testkit\\harness.py); everything under gui\\testkit\\run.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g6_probe3.py
+    python -I -X utf8 gui\\g0\\g6_probe3.py
 
 Q20 a message sent with "uuid": X while idle: is X the transcript row's uuid, and the echo's (--replay-user-messages)?
 Q21 an explicit checkpoint on T1's end, a plain resume, and a message with "uuid": Y written right after the initialize

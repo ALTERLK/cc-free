@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""g5_probe4.py - G5 probe Q8 (offline, zero cost; real engine + real gateway + fake model, like g5_probe.py).
+"""g5_probe4.py - probe Q8 (offline, zero cost; real engine + real gateway + fake model, like g5_probe.py).
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g5_probe4.py
+    python -I -X utf8 gui\\g0\\g5_probe4.py
 
 Q8a  2.1.328 keeps TaskCreate / TaskUpdate / TaskList / TaskGet off for models it does not know (read from the binary:
      $Ae() = kB() && jne()). Does naming them in --allowedTools (the SDK's opt-in) switch them on? Are they deferred
@@ -83,7 +83,7 @@ def results(evs):
 
 
 def wait_results(eng, start, n, timeout):
-    """index after the n-th result event at/after start (or None)."""
+    """Index after the n-th result event at/after start (or None)."""
     i = start
     for _ in range(n):
         j, ev = eng.wait_result(i, timeout)

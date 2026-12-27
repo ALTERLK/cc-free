@@ -1,4 +1,4 @@
-"""G8: connectors (connectors.py, token_header.py): tokens that are only ever written, the engine's MCP servers per
+"""Connectors (connectors.py, token_header.py): tokens that are only ever written, the engine's MCP servers per
 conversation (--strict-mcp-config + --mcp-config at launch, mcp_set_servers while it runs), read / write tiers in the
 permission policy, and /api/connectors."""
 import json
@@ -296,7 +296,7 @@ class Api(unittest.TestCase):
         st, state = self.api.get("/api/state")
         self.assertEqual(state["connectors"][0], {"id": "github", "name": "GitHub", "ready": True, "mode": "readwrite",
                                                 "default_on": True, "local": False})
-        self.assertEqual([c["id"] for c in state["connectors"][1:]], ["computer"])   # G9: local, never on by default
+        self.assertEqual([c["id"] for c in state["connectors"][1:]], ["computer"])   # local, never on by default
         st, snap = self.api.post("/api/sessions", {"connectors": []})
         self.assertEqual(snap["connectors"], [])
         sid = snap["id"]

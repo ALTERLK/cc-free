@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""G0 protocol probes: what the real Claude Code 2.1.328 does over stream-json, measured OFFLINE (no API, no key, no cost).
+"""Protocol probes: what the real Claude Code 2.1.328 does over stream-json, measured OFFLINE (no API, no key, no cost).
 
 Chain: engine (real, via cc-free.bat with CC_FREE_ENV/CC_FREE_HOME overrides) -> gateway (real, unmodified translation)
 -> FakeUpstream (scripted). Results go to results/<probe>.json plus raw event dumps results/<probe>.N.raw.jsonl.

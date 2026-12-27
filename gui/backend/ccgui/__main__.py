@@ -1,4 +1,4 @@
-"""python -I -X utf8 E:\\cc-free\\gui\\backend\\run.py [--port N [--port-fallback]] [--no-gateway]
+"""Python -I -X utf8 gui\\backend\\run.py [--port N [--port-fallback]] [--no-gateway]
                                                    [--stop-file PATH] [--state-file PATH]
 
 Starts the local backend and prints the launch URL. Ctrl+C / Ctrl+Break, the stop file appearing, or POST /api/shutdown
@@ -80,7 +80,7 @@ def tidy(when, cfg, **kw):
 
 
 def engine_layout(cfg):
-    """The original install in app\\ moves to engines\\<version> (one-click upgrades, DESIGN 9p), and half-done installs
+    """The original install in app\\ moves to engines\\<version> (one-click upgrades), and half-done installs
     or deletions of earlier runs go. No engine of ours runs yet; one started elsewhere (cc-free.bat in a terminal) keeps
     the folder locked, and then the move simply happens at a later start. Never lets a problem stop the backend."""
     try:
@@ -122,7 +122,7 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=0, help="0 = pick a free port")
     ap.add_argument("--port-fallback", action="store_true", help="if --port is taken, listen on a free port instead of failing")
     ap.add_argument("--no-gateway", action="store_true", help="do not start the gateway (it is already running)")
-    ap.add_argument("--root", default=None, help="cc-free root (default E:\\cc-free)")
+    ap.add_argument("--root", default=None, help="cc-free root (default: the folder this backend belongs to)")
     ap.add_argument("--stop-file", default=None, help="shut down cleanly as soon as this file exists (the launcher: all windows closed)")
     ap.add_argument("--state-file", default=None, help="write {pid, port} here once listening; removed again on exit")
     ap.add_argument("--pages-file", default=None, help="keep {live, ever, t} (open cc-free pages) here (the macOS launcher)")

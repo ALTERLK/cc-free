@@ -1,6 +1,5 @@
 """Small but real Word / Excel / PowerPoint / PDF / PNG files, written by hand (no library), for the preview tests.
     python docfixtures.py <folder>   writes report.docx, data.xlsx, deck.pptx, paper.pdf, chart.png, page.html, notes.md, table.csv"""
-import base64
 import os
 import sys
 import zipfile

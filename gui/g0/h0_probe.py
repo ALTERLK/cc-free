@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h0_probe.py - offline, zero cost (DESIGN 9s, phase 0a): three engine abilities the "smarter harness" work leans on.
+"""h0_probe.py - offline, zero cost: three engine abilities the "smarter harness" work leans on.
 
 Real engine + real gateway (with --dump to a private file, so the engine's own Anthropic-format request is visible)
 + the fake upstream. No API key, no internet.
@@ -12,7 +12,7 @@ Real engine + real gateway (with --dump to a private file, so the engine's own A
   C  an in-process MCP server (`initialize.sdkMcpServers`): does the engine route `mcp_message` to the host and use
      the host's answer as the tool result; is that server's tool deferred too.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\h0_probe.py [A|B|C ...]
+    python -I -X utf8 gui\\g0\\h0_probe.py [A|B|C ...]
 Results: g0\\results\\h0_probe.json (+ h0_<case>.raw.jsonl)."""
 import json
 import os
@@ -24,7 +24,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.environ.get("CC_FREE_PROBE_RESULTS") or os.path.join(HERE, "results")
 sys.path.insert(0, os.path.join(HERE, "..", "testkit"))
-from harness import Stack, user_msg  # noqa: E402
+from harness import Stack  # noqa: E402
 from fake_upstream import FakeUpstream  # noqa: E402
 
 OUT = os.path.join(RESULTS_DIR, "h0_probe.json")
@@ -410,7 +410,7 @@ def main():
 
 
 def checks(R, want):
-    """What cc-free relies on (DESIGN 9s). False = broken; the engine upgrade check reads the FAIL lines."""
+    """What cc-free relies on. False = broken; the engine upgrade check reads the FAIL lines."""
     c = {}
     if "A" in want:
         d, f = R.get("A_default") or {}, R.get("A_false") or {}

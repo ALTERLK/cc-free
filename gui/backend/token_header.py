@@ -1,4 +1,4 @@
-"""token_header.py - G8: the engine's headersHelper for cc-free's connectors (PROTOCOL.md 20).
+"""token_header.py - the engine's headersHelper for cc-free's connectors (PROTOCOL.md 20).
 
 The engine runs this on every connection to a connector and puts what it prints on the request:
     {"Authorization": "Bearer <token>", "X-MCP-Toolsets": "<toolsets>"}

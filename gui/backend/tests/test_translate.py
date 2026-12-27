@@ -1,4 +1,4 @@
-"""Translator tests against REAL recorded engine output (tests/fixtures/*.raw.jsonl, produced by the G0 probes)."""
+"""Translator tests against REAL recorded engine output (tests/fixtures/*.raw.jsonl, recorded with the scripts in gui/g0)."""
 import json
 import os
 import sys

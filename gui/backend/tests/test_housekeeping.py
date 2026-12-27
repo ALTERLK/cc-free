@@ -1,4 +1,4 @@
-"""housekeeping.py: cc-free cleans up its own leftovers and nothing else (2026-11-21 plan, step 0)."""
+"""housekeeping.py: cc-free cleans up its own leftovers and nothing else."""
 import ctypes
 import os
 import shutil

@@ -6,7 +6,7 @@ Real engine + real gateway + the fake upstream. For each case one turn; records 
 main request (the first = the system prompt, the last = the engine's trailing environment / reminder message, Q29),
 the tool list and a few marker phrases.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\sysprompt_probe.py [prompt_file]
+    python -I -X utf8 gui\\g0\\sysprompt_probe.py [prompt_file]
 Results: g0\\results\\sysprompt.json"""
 import json
 import os

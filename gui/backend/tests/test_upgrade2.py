@@ -1,4 +1,4 @@
-"""Engine upgrades, second round (DESIGN 9r): the trial with automatic return, skipping versions, the once-a-day look at
+"""Engine upgrades, second round: the trial with automatic return, skipping versions, the once-a-day look at
 npm, switching with paused features, the automatic switch after a clean check, re-running only the failed steps, sorting
 the differences, the network step, the fix brief, unknown requests from the engine, a conversation on another version.
 Offline: a fake npm, fake checks, the mock engine."""

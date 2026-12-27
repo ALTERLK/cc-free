@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""g8_probe2.py - G8 follow-up probe (offline, zero cost): does switching a connector off really stop its tools?
+"""g8_probe2.py - follow-up probe (offline, zero cost): does switching a connector off really stop its tools?
 
 Seen in the GUI: after mcp_set_servers({}) answered removed: ["gh"], a direct call to mcp__gh__get_me still reached the
 server. Q36: what does each way of switching off do to a direct tool call - mcp_set_servers({}), mcp_toggle(enabled=False),
 mcp_set_servers with the server pointed at a dead URL? Does mcp_toggle write anything into the work dir / config dir?
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g8_probe2.py
+    python -I -X utf8 gui\\g0\\g8_probe2.py
 Results: g0\\results\\g8_mcp2.json"""
 import json
 import os

@@ -1,4 +1,4 @@
-"""Risk levels for the permission questions the engine asks (G5).
+"""Risk levels for the permission questions the engine asks.
 
 In the GUI modes 自动 and 跳过权限确认 the engine itself stays in its 'manual' mode and the backend answers each of its
 permission questions (control_request can_use_tool, PROTOCOL.md section 6) with this module:
@@ -49,7 +49,7 @@ class Verdict:
 
     def __init__(self, level, recommend, reason, backup=(), confirm=False):
         self.level, self.recommend, self.reason, self.backup = level, recommend, reason, backup
-        self.confirm = confirm          # G8: a connector's write action - asked in every mode (自动 / 跳过权限确认 too)
+        self.confirm = confirm          # a connector's write action - asked in every mode (自动 / 跳过权限确认 too)
 
     @property
     def rank(self):
@@ -224,12 +224,12 @@ class PolicyContext:
         gr = ntpath.dirname(ntpath.dirname(bash)) if bash.lower().endswith("bash.exe") else ""
         self.git_root = ntpath.normpath(gr or r"C:\Program Files\Git")
         self.extra_dirs = tuple(ntpath.normpath(d) for d in extra_dirs or ())
-        self.connectors = {}            # G8: {server id: {"name", "readonly"}} of the connectors the session has on
+        self.connectors = {}            # {server id: {"name", "readonly"}} of the connectors the session has on
         self.plans = j(self.config_home, "plans")
         h, a, l, r, c = self.home, self.appdata, self.local, self.root, self.config_home
         self.secrets = tuple(ntpath.normpath(x) for x in (
             j(r, "endpoint.env"), j(r, "gui", "edge-profile"), j(c, "keys"), j(c, "gui", "gateway-admin.json"), j(c, ".credentials.json"),
-            j(r, "gui", "backend", "token_header.py"),       # G8: it prints a connector's token
+            j(r, "gui", "backend", "token_header.py"),       # it prints a connector's token
             j(h, ".claude", ".credentials.json"), j(h, ".ssh"), j(h, ".aws"), j(h, ".azure"), j(h, ".gnupg"),
             j(h, ".kube"), j(h, ".docker", "config.json"), j(h, ".git-credentials"), j(h, ".netrc"), j(h, "_netrc"),
             j(h, ".npmrc"), j(h, ".pypirc"), j(h, ".config", "gh"), j(h, ".config", "gcloud"), j(a, "GitHub CLI"),
@@ -4166,7 +4166,7 @@ def _assess(tool, inp, ctx):
     if tool in ("EnterWorktree", "ExitWorktree"):
         return ask("git worktree（%s）" % tool)
     if tool in ("mcp__ccfree__search_history", "mcp__ccfree__read_history"):
-        return safe("查以前的对话（cc-free 自己的只读工具）")       # DESIGN 9u: selftools.py, answered by the backend
+        return safe("查以前的对话（cc-free 自己的只读工具）")       # selftools.py, answered by the backend
     if tool.startswith("mcp__"):
         return _assess_mcp(tool, ctx, inp)
     return ask("不认识的工具：%s" % tool)
@@ -4234,7 +4234,7 @@ def computer_detail(name, inp):
 
 
 def _assess_computer(name, inp, label):
-    """G9: computer control (cc-free's own server). Looking is safe. Clicks / typing / keys only reach apps the user
+    """Computer control (cc-free's own server). Looking is safe. Clicks / typing / keys only reach apps the user
     granted on a card, and the server itself refuses everything else (terminals, cc-free's window, password boxes), so
     「自动」 runs them without asking while 「手动」 asks each one. Granting apps is asked in every mode."""
     d = computer_detail(name, inp)
@@ -4250,7 +4250,7 @@ def _assess_computer(name, inp, label):
 
 
 def _assess_mcp(tool, ctx, inp=None):
-    """G8: a connector's tool. Read-only ones (the connector is in read-only mode, or the tool only reads) are safe;
+    """A connector's tool. Read-only ones (the connector is in read-only mode, or the tool only reads) are safe;
     anything that writes (creates an issue, merges a PR, pushes or deletes a file...) is always asked."""
     from . import connectors as _c
     server, name = _split_mcp(tool)
@@ -4283,7 +4283,7 @@ def deny_rules(ctx):
             out.append("%s(%s/**)" % (tool, f))
     root_env = spell(ntpath.join(ctx.root, "endpoint.env"))
     out += ["Read(%s*)" % root_env, "Edit(%s*)" % root_env]
-    # G10: key-like files anywhere in the project, by name. An "@file" mention is read by the engine itself, past cc-free's
+    # key-like files anywhere in the project, by name. An "@file" mention is read by the engine itself, past cc-free's
     # permission check: only these rules stop it (e2e 8j, g10_probe6 - "**/x" covers the project, all spellings of the path)
     for name in KEY_FILE_NAMES:
         out += ["Read(**/%s)" % name, "Edit(**/%s)" % name]

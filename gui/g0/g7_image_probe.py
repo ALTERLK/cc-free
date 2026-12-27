@@ -1,4 +1,4 @@
-"""G7 probe (free, offline): what the real engine sends upstream for a user message that carries a picture.
+"""Probe (free, offline): what the real engine sends upstream for a user message that carries a picture.
 Real engine + real gateway + fake upstream; prints the request shape the gateway got (Anthropic side, from a dump) and
 what the fake model received."""
 import json

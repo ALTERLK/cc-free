@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe8.py - G10 probe 8 (offline, zero cost): changing the auto-compact window WITHOUT writing settings.json.
+"""g10_probe8.py - probe 8 (offline, zero cost): changing the auto-compact window WITHOUT writing settings.json.
 (probe 7: "/autocompact N" works live but writes modelSettings.<model>.autoCompactWindow into the engine's settings.json,
 which every later engine without --autocompact would pick up.)
 1. apply_flag_settings {modelSettings: {<model>: {autoCompactWindow: N}}} on a running engine: does the window change, is

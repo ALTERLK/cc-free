@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""computer_mcp.py - G9: cc-free's own computer-control MCP server (stdio, newline-delimited JSON-RPC).
+"""computer_mcp.py - cc-free's own computer-control MCP server (stdio, newline-delimited JSON-RPC).
 
 The engine starts it (pythonw, no console) when a conversation switches 电脑操控 on, and ends it when it is switched off
 or the engine stops (PROTOCOL.md 22). While it runs:

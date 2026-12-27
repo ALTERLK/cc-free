@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g9_probe.py - G9 probe (offline, zero cost): a LOCAL stdio MCP server added while the engine runs.
+"""g9_probe.py - probe (offline, zero cost): a LOCAL stdio MCP server added while the engine runs.
 
 Q39 does mcp_set_servers take {"type": "stdio", command, args} and start it (cwd, env)?
 Q40 removing it with mcp_set_servers({}): is the process ended? and when the engine closes?
@@ -7,7 +7,7 @@ Q41 an image in a tool result: what reaches the upstream (routed to the vision p
 Q42 the server's `instructions`: do they reach the system prompt?
 Q43 permission asks for its tools (readOnlyHint?)
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g9_probe.py
+    python -I -X utf8 gui\\g0\\g9_probe.py
 Results: g0\\results\\g9_probe.json"""
 import base64
 import ctypes

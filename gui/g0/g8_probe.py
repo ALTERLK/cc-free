@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""g8_probe.py - G8 probe (offline, zero cost): MCP connectors in the real Claude Code 2.1.328 engine.
+"""g8_probe.py - probe (offline, zero cost): MCP connectors in the real Claude Code 2.1.328 engine.
 
 Real engine (cc-free.bat) + real gateway + fake upstream (testkit) + a fake GitHub MCP server (testkit/fake_mcp.py).
 No network, no key, no real token.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\g8_probe.py
+    python -I -X utf8 gui\\g0\\g8_probe.py
 
 Q30 --mcp-config <file> --strict-mcp-config with an http server and a headersHelper: does the helper run (in a work dir
     nobody "trusted")? With what argv / env / cwd? Which headers reach the server, on which requests?

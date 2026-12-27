@@ -1,6 +1,6 @@
 """One GUI session = one engine process (restarted with --resume when needed) + its display-event log.
 
-G5 adds, on top of the G1-G4 session:
+What a session takes care of:
 - the five GUI modes (config.MODES). 自动 and 跳过权限确认 are answered here by the policy layer (policy.py) while the
   engine stays in its own manual mode; key files are refused in every mode (engine deny rules via --settings, plus
   policy level 'secret').
@@ -14,7 +14,7 @@ G5 adds, on top of the G1-G4 session:
   times, then the session shows an error with a reconnect button.
 Permission questions are judged on a worker thread, never on the engine's reader thread.
 
-G6 (PROTOCOL.md section 18): versions of the conversation. Edit / retry / switch version / 回到这里 = stop the (idle) engine,
+Versions of the conversation (PROTOCOL.md section 18). Edit / retry / switch version / 回到这里 = stop the (idle) engine,
 append the engine's own explicit checkpoint to the transcript, resume, and (edit / retry) send the new message; the files are
 put back first if asked (rewind_files, while the message is still on the loaded branch). The page is told with a 'rebase'
 event: it shows the branch up to that point again (GET /api/sessions/<id>/view), then the events after it. A fork is a new
@@ -50,7 +50,7 @@ from .rules import RuleError, rule_string, valid_rule
 from .translate import EDIT_TOOLS, Translator
 
 MAX_MESSAGE = 200000
-# G7: pictures pasted / dropped into the box (the browser shrinks them first). The gateway hands a turn with new pictures to
+# pictures pasted / dropped into the box (the browser shrinks them first). The gateway hands a turn with new pictures to
 # the vision model; the engine gets them as ordinary image blocks.
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 MAX_IMAGES = 8                    # per message
@@ -136,13 +136,13 @@ class Session:
     def __init__(self, cfg, profile, cwd, mode="default", incognito=False, sid=None, resume=False, rules=None,
                  backups=None, history=None, fork=None, vault=None, effort=None, connectors=None, conn_reg=None):
         self.cfg = cfg
-        # G8: the connectors (connectors.Connectors) and the ones this conversation has on; the engine gets them through
+        # the connectors (connectors.Connectors) and the ones this conversation has on; the engine gets them through
         # mcp_set_servers, right after initialize and whenever they change (PROTOCOL.md 20)
         self.conn_reg = conn_reg
         self.connectors = self._usable(connectors)
         self.conn_info = conn_reg.tool_info(self.connectors) if conn_reg is not None else {}
-        self.effort = effort if effort in EFFORTS or effort == THINK_OFF else None    # G7: --effort at launch, apply_flag_settings
-        self.namer = None                        # G7: set by the manager: profile id -> display name (the 'via' note)
+        self.effort = effort if effort in EFFORTS or effort == THINK_OFF else None    # --effort at launch, apply_flag_settings
+        self.namer = None                        # set by the manager: profile id -> display name (the 'via' note)
         self.id = sid or str(uuid.uuid4())
         self.profile = profile
         self.cwd = cwd
@@ -179,24 +179,24 @@ class Session:
         self.skip_ok = False                     # 跳过权限确认 was confirmed once in this conversation
         self.restart_after_turn = False          # the permission rules (or the window) changed while it was busy
         self.restart_why = "rules"
-        self.window = None                       # G10: auto-compact window chosen in the context panel (None: the model's)
-        self.turn_t0 = None                      # G10+: when the running turn began (its files become cards)
-        self.on_window = None                    # G10, set by the manager: (session id, window or None) -> remember it
+        self.window = None                       # auto-compact window chosen in the context panel (None: the model's)
+        self.turn_t0 = None                      # when the running turn began (its files become cards)
+        self.on_window = None                    # set by the manager: (session id, window or None) -> remember it
         self.crashes = []
         self.gateway_hook = None                 # set by the manager: () -> notice text or None
         self.engine_version = None               # 9r: an installed engine version this conversation runs on (None: the one in use)
         self.engine_ran = None                   # the version the running engine was started from (for the trial)
         self.engine_hook = None                  # 9r, set by the manager: (version, started ok) -> notice text or None
         self.engine_of = None                    # 9r, set by the manager: () -> the version in use
-        self.on_title = None                     # G10, set by the manager: (session id, name) when the engine renamed it
+        self.on_title = None                     # set by the manager: (session id, name) when the engine renamed it
         self.on_turn_end = None                  # memory helper, set by the manager: (session id, memory folder)
-        self.judge = None                        # DESIGN 9t auto-mode judge (autojudge.AutoJudge), set by the manager
-        self.hooks = HookHub(host=self)          # DESIGN 9t/9u: the engine's hook callbacks, answered here (hooks.py)
-        self.experience = None                   # DESIGN 9u (experience.Experience), set by the manager
-        self.enhancer = None                     # DESIGN 9v (enhance.Enhancer): context for vague messages
+        self.judge = None                        # auto-mode judge (autojudge.AutoJudge), set by the manager
+        self.hooks = HookHub(host=self)          # the engine's hook callbacks, answered here (hooks.py)
+        self.experience = None                   # experience.Experience, set by the manager
+        self.enhancer = None                     # enhance.Enhancer: context for vague messages
         self.last_steps = []                     # short labels of the last turn's tool calls (for a vague next message)
-        self.library = None                      # DESIGN 9w (skills.Library): the plugins that are on (--plugin-dir, MCP)
-        self.websearch = None                    # DESIGN 9w (websearch.WebSearch): mcp__ccfree__web_search
+        self.library = None                      # skills.Library: the plugins that are on (--plugin-dir, MCP)
+        self.websearch = None                    # websearch.WebSearch: mcp__ccfree__web_search
         self.native = False                      # the profile's provider takes Anthropic's format: WebSearch works as it is
         self.self_names = []                     # the in-process tools of this launch (selftools), fixed at _spawn
         self.delivered = set()                   # memory notes already put in this conversation ("label:file")
@@ -209,13 +209,13 @@ class Session:
         self.judge_cache = {}                    # action key -> (Judgement, user message count when judged)
         self.turn_calls = []                     # (tool, input) of this turn's tool calls - what the judge may see
         self.user_n = 0                          # messages the user sent (a block is only reused until the next one)
-        self.commands = []                       # G10: the engine's slash commands (initialize)
+        self.commands = []                       # the engine's slash commands (initialize)
         self.settings_file = None
         self.final = False                       # close() was called: never restarted again
         self.workq = queue.Queue()
         self.worker = None
-        self.history = history                   # history.History: the transcripts (G6 branch operations)
-        self.vault = vault                       # filevault.FileVault: every version of the engine's file backups (G6)
+        self.history = history                   # history.History: the transcripts (branch operations)
+        self.vault = vault                       # filevault.FileVault: every version of the engine's file backups
         # a fork: {'from': origin id, 'at': the row it continues from, 'whole': at is the origin's current leaf}, until the
         # fork's own transcript exists (the engine writes it with the first message)
         self.fork = fork
@@ -327,11 +327,11 @@ class Session:
         argv = self.cfg.engine_prefix() + list(ENGINE_FLAGS) + ["--permission-mode", LAUNCH_MODE[self.mode]]
         if self.settings_file:
             argv += ["--settings", self.settings_file]
-        # G8: no MCP server from anywhere else (a project's .mcp.json, the user's own Claude settings). The connectors are not
+        # no MCP server from anywhere else (a project's .mcp.json, the user's own Claude settings). The connectors are not
         # given here either: a server from --mcp-config can not be removed again while the engine runs, only one added with
         # mcp_set_servers can (PROTOCOL.md 20, Q36) - so they are all added right after initialize (_spawn)
         argv.append("--strict-mcp-config")
-        if self._self_tools():                     # DESIGN 9u 3d: cc-free's own in-process server (selftools.py), for good
+        if self._self_tools():                     # cc-free's own in-process server (selftools.py), for good
             argv += ["--mcp-config", self._self_tools_file()]
         allowed = []
         if self.cfg.task_tools and self.profile.tools == "on":
@@ -340,9 +340,9 @@ class Session:
             allowed += ["mcp__%s__%s" % (selftools.SERVER, n) for n in self.self_names]
         if allowed:
             argv += ["--allowedTools", ",".join(allowed)]
-        if not self.native:                        # DESIGN 9w 5d: Anthropic's server tool does nothing through the conversion
+        if not self.native:                        # Anthropic's server tool does nothing through the conversion
             argv += ["--disallowedTools", "WebSearch"]
-        for d in self._plugin_dirs():              # DESIGN 9w: plugins that are on (skills, commands, agents, allowed hooks)
+        for d in self._plugin_dirs():              # plugins that are on (skills, commands, agents, allowed hooks)
             argv += ["--plugin-dir", d]
         if self.incognito:
             argv.append("--no-session-persistence")
@@ -413,10 +413,10 @@ class Session:
         try:
             # written before _spawn returns: nothing can overtake it on stdin
             waiter = eng.control_start("initialize", **self._init_fields())
-            if self._thinking_off():                       # DESIGN 9s "不思考" (PROTOCOL.md 25), also before any message
+            if self._thinking_off():                       # "不思考" (PROTOCOL.md 25), also before any message
                 eng.control_start("set_max_thinking_tokens", max_thinking_tokens=0)
             servers = self._mcp_set(self.connectors)
-            mcpw = eng.control_start("mcp_set_servers", servers=servers) if servers else None    # G8, also before any message
+            mcpw = eng.control_start("mcp_set_servers", servers=servers) if servers else None    # also before any message
         except EngineGone:
             waiter = mcpw = None
         threading.Thread(target=self._init, args=(eng, gen, waiter, mcpw), daemon=True, name="init-" + self.id[:8]).start()
@@ -430,7 +430,7 @@ class Session:
             if resp.get("subtype") != "success":
                 raise EngineGone("initialize refused: %s" % resp.get("error"))
             cmds = (resp.get("response") or {}).get("commands")
-            if isinstance(cmds, list) and gen == self.gen:          # G10: what the "/" menu offers (PROTOCOL.md 23)
+            if isinstance(cmds, list) and gen == self.gen:          # what the "/" menu offers (PROTOCOL.md 23)
                 self.commands = [{"name": str(c.get("name") or ""), "description": str(c.get("description") or "")[:300],
                                   "hint": str(c.get("argumentHint") or "")[:200], "builtin": bool(c.get("builtin"))}
                                  for c in cmds if isinstance(c, dict) and c.get("name")][:200]
@@ -441,7 +441,7 @@ class Session:
             return
         if gen == self.gen:
             self._started(True)
-        if mcpw is not None:                              # G8: the connectors; a failure is a note, the engine runs anyway
+        if mcpw is not None:                              # the connectors; a failure is a note, the engine runs anyway
             try:
                 r = mcpw.wait(60)
                 errs = (r.get("response") or {}).get("errors") or {} if r.get("subtype") == "success" else {"*": r.get("error")}
@@ -678,7 +678,7 @@ class Session:
                 if self.inflight == 0 and self.state == "busy":
                     self.state = "idle"
                     self._emit({"type": "state", "state": "idle"})
-                    if self.turn_t0:                       # G10+: the documents this turn made -> cards (preview.py)
+                    if self.turn_t0:                       # the documents this turn made -> cards (preview.py)
                         self.workq.put(("files", gen, self.turn_t0))
                         self.turn_t0 = None
                 if self.inflight == 0 and self.restart_after_turn and not self.bg_tasks:
@@ -739,7 +739,7 @@ class Session:
                     self._forked(gen)
                 elif kind == "title":
                     if gen == self.gen and self.on_title is not None:
-                        self.on_title(self.id, job[2])       # G10: a /rename typed by hand becomes the conversation's name
+                        self.on_title(self.id, job[2])       # a /rename typed by hand becomes the conversation's name
                 elif kind == "vault":
                     if gen == self.gen:                     # (after a branch switch the old branch was kept already)
                         self._vault_capture()
@@ -831,7 +831,7 @@ class Session:
                 self._emit(card)
 
     def _judge(self, tool, inp, v):
-        """DESIGN 9t: ask the auto-mode judge, reusing an earlier decision about the very same action in this
+        """Ask the auto-mode judge, reusing an earlier decision about the very same action in this
         conversation (an allow for good; a block only until the user writes again)."""
         key = self.guard.key(tool, inp)
         with self.lock:
@@ -907,7 +907,7 @@ class Session:
                             add({"kind": "rules", "rules": [{"toolName": "Read", "ruleContent": rc}], "persist": False,
                                  "label": "总是允许读 %s（本会话）" % d})
                     elif isinstance(tn, str) and tn.startswith("mcp__computer__"):
-                        # G9: granting apps is asked every time; the other computer tools only for this conversation
+                        # granting apps is asked every time; the other computer tools only for this conversation
                         if tn != "mcp__computer__request_access" and not rc and valid_rule(tn):
                             add({"kind": "rules", "rules": [{"toolName": tn}], "persist": False,
                                  "label": "本会话总是允许 %s" % policy.mcp_label(tn, ctx)})
@@ -928,7 +928,7 @@ class Session:
         return out
 
     def _started(self, ok):
-        """Tell the engine versions how this start went (a newly switched-to version is on trial, DESIGN 9r)."""
+        """Tell the engine versions how this start went (a newly switched-to version is on trial)."""
         hook, v = self.engine_hook, self.engine_ran
         if not hook or not v or self.engine_version:     # a conversation pinned to a version does not count for the trial
             return
@@ -939,7 +939,7 @@ class Session:
         if text:
             self._emit({"type": "notice", "level": "warn", "text": text})
 
-    # ---- DESIGN 9u: memory, experience, the finish check, compaction notes, the history tools ------------------------
+    # ---- memory, experience, the finish check, compaction notes, the history tools ------------------------
     def _self_tools(self):
         return bool(self.self_names)
 
@@ -1086,7 +1086,7 @@ class Session:
             parts.append(_rules_text(rules, "cc-free experience: rules learned from this user's earlier corrections that "
                                             "apply to this message:"))
         vague_shown = None
-        if self.enhancer is not None:                        # DESIGN 9v 4b: a short / pointing message gets what it means
+        if self.enhancer is not None:                        # a short / pointing message gets what it means
             with self.lock:
                 edited = list(self.edited)
                 steps = list(self.last_steps)
@@ -1205,7 +1205,7 @@ class Session:
 
     def _unknown_request(self, ev, gen):
         """A request from the engine that cc-free does not know (a newer engine may add kinds that wait for an answer):
-        answered with an error at once, so the engine never waits for us (DESIGN 9r). Noted for the upgrade check."""
+        answered with an error at once, so the engine never waits for us. Noted for the upgrade check."""
         rq = ev.get("request") or {}
         sub = str(rq.get("subtype") or "?")[:80]
         rid = ev.get("request_id")
@@ -1305,7 +1305,7 @@ class Session:
             self._emit({"type": "state", "state": "starting"})
 
     def _turn_files(self, gen, t0):
-        """G10+: Word / PDF / Excel / PowerPoint / pictures / web pages ... in the conversation's folder that changed while
+        """Word / PDF / Excel / PowerPoint / pictures / web pages ... in the conversation's folder that changed while
         the turn ran -> one 'files' event (cards under the answer; a click previews it)."""
         try:
             files = preview.recent(self.cwd, t0 - 1.0)
@@ -1383,7 +1383,7 @@ class Session:
         """Idempotent with `client_id` (a UUID the browser makes per message): sending it again returns the first result
         and sends nothing. The id is also the engine's message uuid - the uuid of its row in the transcript (PROTOCOL.md
         18), which the queue controls and the branch operations refer to. `content`: what the engine gets instead of just
-        the text (a recorded message sent again). `images` (G7): [{media_type, data (base64), thumb?}] - they go first,
+        the text (a recorded message sent again). `images`: [{media_type, data (base64), thumb?}] - they go first,
         then the text, which may then be empty."""
         shown = None
         if images:
@@ -1424,7 +1424,7 @@ class Session:
         self._emit({"type": "notice", "level": level, "text": text})
 
     def command_of(self, text):
-        """'compact' for '/compact 只保留要点' when the engine knows such a command (G10), else None."""
+        """'compact' for '/compact 只保留要点' when the engine knows such a command, else None."""
         if not isinstance(text, str) or not text.startswith("/"):
             return None
         name = text[1:].split(None, 1)[0] if text[1:].strip() else ""
@@ -1432,7 +1432,7 @@ class Session:
         return name if name and (name in known or name in ("clear", "compact", "context", "rename")) else None
 
     def context_usage(self):
-        """G10: how full the context is, from the engine's get_context_usage (PROTOCOL.md 23). The engine already uses the
+        """How full the context is, from the engine's get_context_usage (PROTOCOL.md 23). The engine already uses the
         profile's window when it was given --autocompact (profiles.py); `limit_known` says whether one was."""
         with self.lock:
             eng = self._live()
@@ -1456,7 +1456,7 @@ class Session:
                 "messages": {k: num(mb.get(k)) for k in ("userMessageTokens", "assistantMessageTokens", "toolCallTokens",
                                                          "toolResultTokens", "attachmentTokens") if num(mb.get(k)) is not None},
                 "profile": self.profile.id, "window": self.profile.context_window,
-                # G10: the context panel - the window chosen here, the model's own, the largest allowed
+                # the context panel - the window chosen here, the model's own, the largest allowed
                 "chosen": self.window, "default": self.profile.default_window(), "cap": self.profile.window_cap(),
                 "pending_restart": bool(self.restart_after_turn and self.restart_why == "window"),
                 "lists": self._ctx_lists(b)}
@@ -1612,7 +1612,7 @@ class Session:
                 opt = next((o for o in ev.get("options") or [] if o.get("id") == option), None)
                 if opt is None:
                     raise SessionError("no_such_option", "这个选项已经不可用了")
-            elif allow_edits and ev.get("allow_edits"):              # the G3 button "本会话允许编辑"
+            elif allow_edits and ev.get("allow_edits"):              # the button "本会话允许编辑"
                 opt = next((o for o in ev.get("options") or [] if o.get("kind") == "edits"), None) or \
                     {"id": "edits", "kind": "edits", "label": "本会话允许所有编辑"}
             if req.get("tool_name") == "ExitPlanMode" and plan_mode is not None:
@@ -1715,7 +1715,7 @@ class Session:
             self.workq.put(("ask", gen, rid))
 
     def set_effort(self, level):
-        """G7: the effort level of this conversation. A running engine takes it for its next request (apply_flag_settings,
+        """The effort level of this conversation. A running engine takes it for its next request (apply_flag_settings,
         PROTOCOL.md 19); a stopped one gets --effort when it starts again."""
         if level == THINK_OFF and not self.profile.thinking_off:
             raise SessionError("bad_effort", "「%s」不能关掉思考" % self.profile.name)
@@ -1750,7 +1750,7 @@ class Session:
         return "自动" if w == "auto" else ("%g 万 token" % (int(w) / 10000.0))
 
     def set_window(self, window):
-        """G10: the auto-compact window of this conversation (the context panel). None / 'auto' = the model's own. The
+        """The auto-compact window of this conversation (the context panel). None / 'auto' = the model's own. The
         engine only takes a new window at launch without writing its settings.json, so a running one is restarted with
         --resume and the new --autocompact - now when idle, else right after this turn (g10_probe7-9)."""
         if window in (None, "auto", "default", ""):
@@ -1782,7 +1782,7 @@ class Session:
         return {"window": window, "restart": running, "after_turn": later}
 
     def set_connectors(self, ids):
-        """G8: the connectors this conversation has on (the composer's + menu). A running engine changes its MCP servers
+        """The connectors this conversation has on (the composer's + menu). A running engine changes its MCP servers
         at once (mcp_set_servers with the whole set; no restart); a stopped one gets them when it starts again."""
         if not isinstance(ids, list) or any(not isinstance(x, str) for x in ids):
             raise SessionError("bad_connectors", "连接器列表不对")
@@ -1829,7 +1829,7 @@ class Session:
         return {"connectors": list(want), "errors": {k: str(v)[:200] for k, v in errors.items()}}
 
     def _computer_stop(self, gen, text):
-        """G9: the user stopped computer control (Ctrl+Alt+Q / mouse in the corner): stop the turn and switch the connector
+        """The user stopped computer control (Ctrl+Alt+Q / mouse in the corner): stop the turn and switch the connector
         off for this conversation, so nothing can carry on. Turning it on again asks again (the page's dialog)."""
         with self.lock:
             if gen != self.gen or "computer" not in self.connectors:
@@ -1925,7 +1925,7 @@ class Session:
             self._spawn(resume=self.has_turns)
             self._emit({"type": "state", "state": "starting"})
 
-    # ---- branches: edit, retry, switch version, 回到这里 (G6, PROTOCOL.md 18) ----------------------------------------
+    # ---- branches: edit, retry, switch version, 回到这里 (PROTOCOL.md 18) ----------------------------------------
     def _branch_ready(self, what):
         """(under self.lock) Raise unless the conversation can change its branch now."""
         if self.final or self.state == "closed":
@@ -2192,7 +2192,7 @@ class Session:
                     "queued": [{"uuid": u, "text": r["text"]} for u, r in self.queued.items()], "skip_ok": self.skip_ok,
                     "extra_dirs": list(self.extra_dirs), "bg_tasks": len(self.bg_tasks),
                     "can_restart": bool(self.state == "closed" and self.error and self.has_turns and not self.incognito),
-                    # G6: the transcript part shown before the events (GET .../view), a fork not written yet, and whether
+                    # the transcript part shown before the events (GET .../view), a fork not written yet, and whether
                     # edit / retry / switch / 回到这里 can work here at all
                     "base": dict(self.base) if self.base else None,
                     "fork": {"from": self.fork["from"]} if self.fork else None,

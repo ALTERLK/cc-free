@@ -1,4 +1,4 @@
-"""The egress guard (gateway\\egress.py, DESIGN 9r): the engine's only way out. Offline: every "remote" host here is a
+"""The egress guard (gateway\\egress.py): the engine's only way out. Offline: every "remote" host here is a
 socket on 127.0.0.1, and the refused hosts are never connected to (the guard answers 403 before it would)."""
 import json
 import os

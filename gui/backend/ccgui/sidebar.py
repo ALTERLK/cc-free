@@ -1,4 +1,4 @@
-"""G10: the names you give conversations and the ones you pin, kept in cc-free's own file
+"""The names you give conversations and the ones you pin, kept in cc-free's own file
 %USERPROFILE%\\.cc-free\\gui\\sidebar.json: {"version": 1, "titles": {id: name}, "pinned": {id: epoch ms},
 "windows": {id: auto-compact window in tokens}} (chosen in the context panel; none = the model's own).
 

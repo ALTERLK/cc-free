@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe6.py - G10 probe 6 (offline, zero cost): name-pattern deny rules ("Read(**/endpoint.env)", "Read(**/*.pem)",
+"""g10_probe6.py - probe 6 (offline, zero cost): name-pattern deny rules ("Read(**/endpoint.env)", "Read(**/*.pem)",
 "Read(**/.env.*)") against "@file" mentions of key-like files INSIDE the project (e2e 8j found that "@endpoint.env" in a
 project was read and sent: the absolute-path rules only cover cc-free's own key files). The files hold made-up marker text.
 Results: g0\\results\\g10_probe6.json"""

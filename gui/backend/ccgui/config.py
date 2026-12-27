@@ -5,17 +5,17 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
-# The cc-free root: four levels up from this file (gui/backend/ccgui/config.py). On the Windows machine this is E:\cc-free.
+# The cc-free root: four levels up from this file (gui/backend/ccgui/config.py).
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-# Launch line verified in G0 (PROTOCOL.md section 1). The permission mode is inserted per session.
+# The launch line is described in PROTOCOL.md section 1. The permission mode is inserted per session.
 ENGINE_FLAGS = ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--replay-user-messages",
                 "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
 
 # The five GUI modes (menu order 1-5). 'auto' (自动) and 'skip' (跳过权限确认) are answered by the backend's policy layer
 # (policy.py) while the engine stays in its own 'manual' mode, so it keeps asking us and the guard rails stay in place:
-# the engine's own 'auto' needs Anthropic's server, and its 'bypassPermissions' would stop asking altogether (G0, PROTOCOL 16).
+# the engine's own 'auto' needs Anthropic's server, and its 'bypassPermissions' would stop asking altogether (PROTOCOL 16).
 MODES = ("auto", "default", "acceptEdits", "plan", "skip")
 BACKEND_MODES = ("auto", "skip")
 LAUNCH_MODE = {"auto": "manual", "default": "manual", "acceptEdits": "acceptEdits", "plan": "plan", "skip": "manual"}
@@ -49,16 +49,16 @@ class Config:
     max_sessions: int = 6
     init_timeout: float = 60.0
     python: str = sys.executable
-    connector_urls: dict = field(default_factory=dict)     # G8 tests: {connector id: base url of a fake MCP server}
-    computer_args: list = field(default_factory=list)      # G9 tests: extra computer_mcp.py arguments (a fake desktop)
+    connector_urls: dict = field(default_factory=dict)     # tests: {connector id: base url of a fake MCP server}
+    computer_args: list = field(default_factory=list)      # tests: extra computer_mcp.py arguments (a fake desktop)
     memory_helper: bool = True                   # the memory helper (memory.py); tests that count model requests turn it off
     memory_complete: Optional[object] = None     # tests: a fake memory model (profile, system, user, purpose) -> {ok, text, usage}
-    auto_judge: bool = True                      # DESIGN 9t: 自动 asks a model about uncertain actions before showing a card
+    auto_judge: bool = True                      # 自动 asks a model about uncertain actions before showing a card
     judge_complete: Optional[object] = None      # tests: a fake judge model, same shape as memory_complete
-    experience: bool = True                      # DESIGN 9u: memory delivery, experience, finish check, history tools
+    experience: bool = True                      # memory delivery, experience, finish check, history tools
     experience_complete: Optional[object] = None # tests: a fake model for the experience learner
-    enhance_complete: Optional[object] = None    # tests: a fake model for the prompt rewrite (DESIGN 9v)
-    library_fetch: Optional[object] = None       # tests: (url, timeout) -> zip bytes instead of downloading (DESIGN 9w)
+    enhance_complete: Optional[object] = None    # tests: a fake model for the prompt rewrite
+    library_fetch: Optional[object] = None       # tests: (url, timeout) -> zip bytes instead of downloading
     search_post: Optional[object] = None         # tests: a fake search service (url, body, headers, timeout) -> dict
     search_get: Optional[object] = None          # tests: same for GET services (url, headers, timeout) -> dict
 
@@ -104,7 +104,7 @@ class Config:
         return os.path.join(self.config_home(), "gui", *parts)
 
     def keys_dir(self):
-        """G7: one key file per provider typed into Settings (<config dir>\\keys\\<provider>.key). Written by modelcfg.py,
+        """One key file per provider typed into Settings (<config dir>\\keys\\<provider>.key). Written by modelcfg.py,
         read only by the gateway; the engine is denied this folder (policy.py)."""
         return os.path.join(self.config_home(), "keys")
 
@@ -113,7 +113,7 @@ class Config:
         return self.gui_dir("gateway-admin.json")
 
     def inside_root(self, path):
-        """The launcher only honours a working directory inside the cc-free root (DESIGN section 7), so we enforce the same."""
+        """The launcher only honours a working directory inside the cc-free root, so we enforce the same."""
         try:
             if os.name == "nt":
                 full = os.path.normcase(os.path.abspath(path))

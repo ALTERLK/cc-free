@@ -1,4 +1,4 @@
-/* The 进度 panel (G5): what a conversation is doing - the task (your message), what it is busy with at this moment, a
+/* The 进度 panel: what a conversation is doing - the task (your message), what it is busy with at this moment, a
  * progress bar (the model's own task list when it keeps one, TodoWrite; otherwise steps and time), the thinking it shows,
  * every tool call with its status and time, sub-agents with their own calls, and the turns before.
  * An Activity is fed the same events as the Thread (LiveSession.handle); CF.activityView() draws it. Classic script. */

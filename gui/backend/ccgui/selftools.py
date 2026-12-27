@@ -1,4 +1,4 @@
-"""selftools.py - DESIGN 9u 3d: cc-free's own in-process MCP server "ccfree" (PROTOCOL.md 25: --mcp-config with
+"""selftools.py - cc-free's own in-process MCP server "ccfree" (PROTOCOL.md 25: --mcp-config with
 {"type": "sdk"} + initialize.sdkMcpServers; the engine wraps each JSON-RPC message in control_request mcp_message).
 
 Two read-only tools over the conversation history the GUI already indexes (history.py), so the model can look up "how
@@ -7,7 +7,7 @@ did we do this last time" itself:
   read_history   {id, max_chars?} -> the user's messages and the visible answers of one conversation (no tool output)
 Never the conversation asking (it has its own context). Key-shaped strings are blanked. policy.py allows mcp__ccfree__*.
 
-DESIGN 9w 5d adds a third when a search service is set up and the model's own WebSearch can not work (websearch.py):
+adds a third when a search service is set up and the model's own WebSearch can not work (websearch.py):
   web_search {query, count?}       -> titles, URLs, snippets
 """
 import json

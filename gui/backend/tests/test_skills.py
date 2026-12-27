@@ -1,4 +1,4 @@
-"""DESIGN 9w: skills, plugins, DSH import (skills.py) and the web search tool (websearch.py) - local folders, an in-memory
+"""skills, plugins, DSH import (skills.py) and the web search tool (websearch.py) - local folders, an in-memory
 zip for "GitHub", fake search services, the scripted engine and the HTTP routes. Free: nothing is downloaded or searched."""
 import io
 import json

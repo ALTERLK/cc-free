@@ -1,4 +1,4 @@
-"""Engine versions side by side, and one-click upgrades (DESIGN 9p).
+"""Engine versions side by side, and one-click upgrades.
 
 Layout, all inside the cc-free root and ignored by git:
     engines\\<version>\\node_modules\\.bin\\claude.cmd   one npm install per version, never changed afterwards
@@ -11,7 +11,7 @@ An upgrade never touches the version in use: the new one is installed next to it
 already open keep the engine they run on until it restarts. The previous version stays installed, so going back is one
 click as well; older ones are deleted. The engine's own auto-updater is off (cc-free.ps1), so versions change only here.
 
-DESIGN 9r on top: a version switched to is on trial for its first TRIAL_STARTS engine starts - TRIAL_FAILS failed starts in
+on top: a version switched to is on trial for its first TRIAL_STARTS engine starts - TRIAL_FAILS failed starts in
 a row and cc-free goes back to the previous version by itself and marks this one "不建议"; a version whose check failed
 only in partial features can be switched to with those features paused (active.json "paused"); engines\\state.json keeps
 the skipped / not-recommended versions and the once-a-day look at npm for a newer version.
@@ -363,7 +363,7 @@ class Engines:
         return {"latest": latest, "newer": newer, "active": act, "changelog": CHANGELOG}
 
     def install(self, v, log_path=None, on_proc=None):
-        """npm install of exactly version v into engines\\<v> (through a staging folder, so a half-done install is never
+        """Npm install of exactly version v into engines\\<v> (through a staging folder, so a half-done install is never
         a version). The registry's integrity hashes are checked by npm itself. -> the folder."""
         _check_version(v)
         if self.is_installed(v):
@@ -427,7 +427,7 @@ class Engines:
         return self.state()
 
     def switch(self, v, degrade=False, force=False):
-        """A switch by the rules (DESIGN 9p, 9r), for the page and upgrade-engine.bat alike: the previous version (going
+        """A switch by the rules, for the page and upgrade-engine.bat alike: the previous version (going
         back) always; else only a checked one. "fail" (a core feature or a flag cc-free uses is broken) never; "partial"
         only with degrade, which pauses the features that failed; force skips the check, never a "fail"."""
         st = self.state()
@@ -568,7 +568,7 @@ class Job:
 
     def start(self, kind, v, auto=False):
         """kind: "upgrade" (install + checks), "check" (just the check of an installed version) or "recheck" (only the
-        steps that failed last time). auto: an upgrade whose check says "pass" is switched to right away (DESIGN 9r)."""
+        steps that failed last time). auto: an upgrade whose check says "pass" is switched to right away."""
         _check_version(v)
         if kind not in ("upgrade", "check", "recheck"):
             raise EngineError("bad_kind", "不认识的任务")

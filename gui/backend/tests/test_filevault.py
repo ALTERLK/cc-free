@@ -1,4 +1,4 @@
-"""G6: the file vault - every version of the engine's file backups, put back per branch (filevault.py, PROTOCOL.md 18).
+"""The file vault - every version of the engine's file backups, put back per branch (filevault.py, PROTOCOL.md 18).
 The engine numbers a session's backups per loaded branch, so two branches can write the same <hash>@v<N> with different
 content; the vault keeps both and gives each branch its own back."""
 import os

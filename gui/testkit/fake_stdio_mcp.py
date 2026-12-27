@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fake_stdio_mcp.py - a tiny stdio MCP server for probes (G9): newline-delimited JSON-RPC on stdin / stdout.
+"""fake_stdio_mcp.py - a tiny stdio MCP server for probes: newline-delimited JSON-RPC on stdin / stdout.
 
 Tools: whoami (its pid), picture (an image result: a WxH PNG), echo. Its initialize answer carries `instructions` with a
 marker. Every message it gets is appended to --log (JSON lines), and it writes its pid to --log + ".pid"."""

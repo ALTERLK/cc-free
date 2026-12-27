@@ -1,8 +1,8 @@
-"""The compatibility check of one installed engine version (DESIGN 9p, 9r). Free and offline: the real engine of that
+"""The compatibility check of one installed engine version. Free and offline: the real engine of that
 version + the real gateway (with its egress guard) + the scripted fake model. Started by the GUI (设置 → 引擎) or
 upgrade-engine.bat; can be run alone:
 
-    python -I -X utf8 E:\\cc-free\\gui\\tools\\engine_check.py --version 2.1.332 --out E:\\cc-free\\engines\\checks\\2.1.332
+    python -I -X utf8 gui\\tools\\engine_check.py --version 2.1.332 --out engines\\checks\\2.1.332
                                                               [--baseline 2.1.328] [--rerun-failed]
 
 Steps: the flags cc-free uses are in the binary -> `--help` -> every free probe (gui\\g0) -> e2e_offline.py -> the network
@@ -30,7 +30,7 @@ from ccgui.engines import CHANGELOG, Engines, valid  # noqa: E402
 from ccgui.netwatch import Watch  # noqa: E402
 from ccgui.procs import kill_tree, spawn_kw  # noqa: E402
 
-G0 = os.path.join(GUI, "g0")
+PROBE_DIR = os.path.join(GUI, "g0")
 TESTS = os.path.join(GUI, "backend", "tests")
 
 
@@ -129,7 +129,7 @@ class Check:
 
     # ---- one step
     def run_script(self, s, results, log_name):
-        script = os.path.join(TESTS if s["id"] == ec.E2E[0] else G0, s["id"] + ".py")
+        script = os.path.join(TESTS if s["id"] == ec.E2E[0] else PROBE_DIR, s["id"] + ".py")
         return run_step([sys.executable, "-I", "-X", "utf8", script], os.path.dirname(script), self.env(results),
                         os.path.join(self.logs, log_name), s.get("timeout", 600))
 

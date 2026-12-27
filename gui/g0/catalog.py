@@ -2,7 +2,6 @@
 import glob
 import json
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 kinds, keys, status, cancel_ids = {}, {}, {}, 0

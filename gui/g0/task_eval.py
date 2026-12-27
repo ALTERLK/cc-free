@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""task_eval.py - how cc-free does on everyday coding tasks (plan 0c / DESIGN 9w): the same tasks, the same model, with the
+"""task_eval.py - how cc-free does on everyday coding tasks: the same tasks, the same model, with the
 harness work of phases 2-5 switched off ("before") and on ("after"). Every task is checked by a script, not by eye.
 
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\task_eval.py --offline                 FREE: each checker fails on the untouched
+    python -I -X utf8 gui\\g0\\task_eval.py --offline                 FREE: each checker fails on the untouched
                                                                                   project and passes on a reference fix
-    python -I -X utf8 E:\\cc-free\\gui\\g0\\task_eval.py --i-approve-paid-run [--arm before|after|both] [--task id,...]
+    python -I -X utf8 gui\\g0\\task_eval.py --i-approve-paid-run [--arm before|after|both] [--task id,...]
 
 The paid run: backend (in-process) -> cc-free.bat -> real engine -> real gateway.py on 4010 (started here, stopped after) ->
 the default profile (deepseek). Mode 自动. A permission card is answered "allow" (as a user would) and counted; a question
@@ -27,7 +27,7 @@ BACKEND = os.path.join(HERE, "..", "backend")
 sys.path.insert(0, os.path.join(BACKEND, "tests"))
 sys.path.insert(0, BACKEND)
 
-ROOT = r"E:\cc-free"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUN = os.path.join(ROOT, "gui", "testkit", "run")
 OUT = os.path.join(HERE, "results", "task_eval.json")
 OUT_OFF = os.path.join(HERE, "results", "task_eval_offline.json")

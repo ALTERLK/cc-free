@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g10_probe5.py - G10 probe 5 (offline, zero cost): every stream event (assistant included) of a local slash command,
+"""g10_probe5.py - probe 5 (offline, zero cost): every stream event (assistant included) of a local slash command,
 to see how a command's output reaches the GUI. Results: g0\\results\\g10_probe5.json"""
 import json
 import os
