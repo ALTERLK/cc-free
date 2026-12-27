@@ -25,7 +25,7 @@
    "type": "system",
    "subtype": "init",
    "cwd": "E:\\cc-free\\work\\practice",
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "tools": [
     "Task",
     "AskUserQuestion",
@@ -181,11 +181,11 @@
    "product_feedback_disabled": true,
    "uuid": "8b4d6419-3f5f-4689-ac09-048ac9ec5119",
    "memory_paths": {
-    "auto": "C:\\Users\\30802\\.cc-free\\projects\\E--cc-free-work-practice\\memory\\"
+    "auto": "C:\\Users\\user\\.cc-free\\projects\\E--cc-free-work-practice\\memory\\"
    },
    "original_cwd": "E:\\cc-free\\work\\practice",
    "additional_directories": [],
-   "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-730fdaaa875514237ba7882baebdae45",
+   "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-00000000000000000000000000000004",
    "fast_mode_state": "off",
    "fast_mode_disabled_reason": "sdk_opt_in_required",
    "per_turn_effort_active": false,
@@ -198,7 +198,7 @@
    "type": "system",
    "subtype": "status",
    "status": "requesting",
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "uuid": "ce6ad641-7294-4de5-94fc-43293f2f0bc3"
   },
   "user": {
@@ -212,7 +212,7 @@
      }
     ]
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "536eb846-9b98-48ea-a4c5-8ec6b89d400a",
    "timestamp": "2026-11-19T09:22:26.347Z",
@@ -236,7 +236,7 @@
      }
     }
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "cc3a51ea-742d-42bc-bd8f-7715d8b35c37",
    "ttft_ms": 3469,
@@ -255,7 +255,7 @@
      "input": {}
     }
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "028dfd52-6ee2-47c6-bd65-1a9b6bf8826e",
    "api_message_id": "msg_72c2b9e62d764e22869b194f"
@@ -270,7 +270,7 @@
      "partial_json": "{\"file_path\": \"E:\\\\cc-free\\\\work\\\\practice\\\\spike_note.txt\", \"content\": \"hello\"}"
     }
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "e5f47c09-9d32-4fca-884e-bea7cfcaefdb",
    "api_message_id": "msg_72c2b9e62d764e22869b194f"
@@ -302,7 +302,7 @@
     "context_management": null
    },
    "parent_tool_use_id": null,
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "uuid": "c182b4ec-cea4-4b15-a759-ef16404ace58",
    "timestamp": "2026-11-19T09:22:29.986Z"
   },
@@ -312,7 +312,7 @@
     "type": "content_block_stop",
     "index": 0
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "0c3f1406-0c09-4bbb-88a8-1fac0155f58a",
    "api_message_id": "msg_72c2b9e62d764e22869b194f"
@@ -330,7 +330,7 @@
      "output_tokens": 68
     }
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "8c22559a-8b97-4b34-b94a-db6ee6ae6ee8",
    "api_message_id": "msg_72c2b9e62d764e22869b194f"
@@ -340,7 +340,7 @@
    "event": {
     "type": "message_stop"
    },
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "parent_tool_use_id": null,
    "uuid": "60357650-5343-425e-bc08-aedceb44c18f",
    "api_message_id": "msg_72c2b9e62d764e22869b194f"
@@ -371,7 +371,7 @@
   "result/success": {
    "duration_api_ms": 8612,
    "stop_reason": "end_turn",
-   "session_id": "df638a6c-9fee-4708-b478-05fcc825fb39",
+   "session_id": "00000004-0000-4000-8000-000000000004",
    "total_cost_usd": 0.14348499999999997,
    "usage": {
     "input_tokens": 28042,
@@ -486,7 +486,7 @@
   }
  },
  "stderr_tail": [
-  "cc-free: endpoint host = 127.0.0.1 | model = deepseek-v4.1-flash | config = C:\\Users\\30802\\.cc-free",
+  "cc-free: endpoint host = 127.0.0.1 | model = deepseek-v4.1-flash | config = C:\\Users\\user\\.cc-free",
   "[claude-code:unrecognized_model] {\"model\":\"deepseek-v4.1-flash\",\"query_source\":\"sdk\"}"
  ],
  "permission_asks": 2,

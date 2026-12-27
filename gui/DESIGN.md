@@ -4,7 +4,7 @@
 
 ## 1. 已用实测确认的接口（协议探针，Claude Code 2.1.328，经本地网关 + deepseek-v4.1-flash）
 
-探针脚本 `E:\cc-free\gui\spike\spike.py`，记录 `events.jsonl` / `shapes.json`。结论：
+探针脚本 `E:\cc-free\gui\spike\spike.py`，记录 `events.jsonl` / `shapes.json`。仓库中的样例已替换本机用户名、会话 ID 和命名管道标识。结论：
 
 | 项 | 实测结果 |
 |---|---|
@@ -33,7 +33,7 @@
 │ ccgui 后端（Python 标准库，零第三方依赖）          │
 │  · 会话管理：每个会话一个 claude 子进程（stream-json）│
 │  · 事件翻译：CLI 事件 → 前端事件；权限请求挂起等待用户 │
-│  · 历史：读 C:\Users\30802\.cc-free\projects\…jsonl │
+│  · 历史：读 %USERPROFILE%\.cc-free\projects\…jsonl  │
 │  · 监管网关：端口不通则起、退出时关                   │
 └───────────┬───────────────────────────────────┘
             │ stdin/stdout (stream-json)
@@ -105,7 +105,7 @@
 
 ## 8. 本地历史与隐私
 
-- 历史由 Claude Code 自己存：`C:\Users\30802\.cc-free\projects\<目录>\<会话>.jsonl`，**本地明文**；云端是否留存取决于 4SAPI/上游模型，GUI 管不了，README 会写明。
+- 历史由 Claude Code 自己存：`%USERPROFILE%\.cc-free\projects\<目录>\<会话>.jsonl`，**本地明文**；云端是否留存取决于 4SAPI/上游模型，GUI 管不了，README 会写明。
 - GUI 提供（G3 已实现，见第 9e 节）：全部会话列表 + 全文搜索；点击会话先**只读**展示转录（此时不起引擎），发第一条消息时才用 `--resume` 续聊（同一个会话 id、接在同一份文件后面）；导出 Markdown；删除单个/全部（二次确认，只删 `.cc-free` 下的文件）；保留天数（写入 `.cc-free\settings.json` 的 `cleanupPeriodDays`）；无痕会话（G0 已测：`--no-session-persistence` 确实不写转录文件，代价是这个会话之后无法续接——界面要明说"关掉就没了"）。
 - 与你原来的 `~/.claude` 历史完全分开，GUI 从不读写它。
 

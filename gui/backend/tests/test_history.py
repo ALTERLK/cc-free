@@ -379,7 +379,7 @@ class View(Base):
         self.assertTrue(all(e["id"] in ids for e in v["events"] if e["type"] == "tool_result"), "no result without its call")
 
     def test_a_real_transcript_of_the_engine(self):
-        sid = "2fd2ca2f-d8b0-4fcd-9fca-e1479016600d"
+        sid = "00000003-0000-4000-8000-000000000003"
         dst = os.path.join(self.home, "projects", "E--cc-free-trial-runs-x", sid + ".jsonl")
         os.makedirs(os.path.dirname(dst))
         shutil.copyfile(REAL, dst)

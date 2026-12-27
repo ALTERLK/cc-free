@@ -3,6 +3,9 @@
 
 Read-only on %USERPROFILE%\\.cc-free\\projects (the second Claude Code's own history). Writes only ../data/replay-data.js.
 Usage: python -I -X utf8 make_replay.py
+The default prefixes are examples. For local recordings, set CC_FREE_REPLAY_T1,
+CC_FREE_REPLAY_T2, CC_FREE_REPLAY_T3 and CC_FREE_REPLAY_PERM to the first eight
+hexadecimal characters of the corresponding session IDs.
 Sessions: t1/t2/t3 = the three comparison tasks; perm = the permission-prompt probe (deny once, allow once).
 The 'perm' session adds the branch the viewer did NOT click as a synthetic continuation (marked syn=true).
 """
@@ -19,10 +22,10 @@ PROJECTS = os.path.join(os.path.expanduser("~"), ".cc-free", "projects")
 OUT = os.path.join(HERE, "..", "data", "replay-data.js")
 
 SPECS = [
-    dict(id="t1", key="42546d16", title="解释项目结构", note="录制 · 只读任务"),
-    dict(id="t2", key="8ecefcef", title="修复失败的单元测试", note="录制 · 编辑 + 跑测试"),
-    dict(id="t3", key="2fd2ca2f", title="给命令行加 --json 选项", note="录制 · 多文件改动"),
-    dict(id="perm", key="df638a6c", title="权限询问演示", note="录制 + 合成分支", perm=True),
+    dict(id="t1", key="00000001", title="解释项目结构", note="录制 · 只读任务"),
+    dict(id="t2", key="00000002", title="修复失败的单元测试", note="录制 · 编辑 + 跑测试"),
+    dict(id="t3", key="00000003", title="给命令行加 --json 选项", note="录制 · 多文件改动"),
+    dict(id="perm", key="00000004", title="权限询问演示", note="录制 + 合成分支", perm=True),
 ]
 PLACEHOLDERS = [
     dict(id="p1", title="示例 · 重构存储层", ago=1),
@@ -33,16 +36,38 @@ PLACEHOLDERS = [
 
 SECRET_RES = [re.compile(r"sk-[A-Za-z0-9_-]{16,}"), re.compile(r"Bearer\s+[A-Za-z0-9._-]{12,}"), re.compile(r"AUTH_TOKEN\s*=")]
 secret_hits = []
+HOME_PATH = re.compile(
+    r"(?<![\w:/])([a-z]:[\\/]+Users[\\/]+|/(?:Users|home)/)"
+    r"""(?:[^\\/"\r\n<>|:]+(?=[\\/])|[^\\/"'\r\n<>|:]+)""", re.I)
+LOCAL_USER = os.path.basename(os.path.expanduser("~"))
+
+
+def check_secrets(s):
+    for r in SECRET_RES:
+        if r.search(s):
+            secret_hits.append(r.pattern)
 
 
 def scrub(s):
     if not isinstance(s, str):
         return s
-    s = s.replace("C:\\Users\\30802", "C:\\Users\\user").replace("30802", "user")
-    for r in SECRET_RES:
-        if r.search(s):
-            secret_hits.append(r.pattern)
+    # Scan first so that redacting a home directory cannot conceal a secret hit.
+    check_secrets(s)
+    s = HOME_PATH.sub(r"\1user", s)
+    if LOCAL_USER and LOCAL_USER != "~":
+        s = re.sub(r"(?<!\w)" + re.escape(LOCAL_USER) + r"(?!\w)", "user", s)
     return s[:24000]
+
+
+def scrub_input(value):
+    # Redact text as text. A numeric username must not change JSON numbers or keys.
+    if isinstance(value, dict):
+        for key in value:
+            check_secrets(key)
+        return {k: scrub_input(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [scrub_input(v) for v in value]
+    return scrub(value)
 
 
 def clean(s):
@@ -128,7 +153,7 @@ def extract(lines):
                 if b.get("type") == "text" and b.get("text", "").strip():
                     ev.append(dict(k="text", at=at, text=clean(b["text"])))
                 elif b.get("type") == "tool_use":
-                    inp = json.loads(scrub(json.dumps(b.get("input", {}), ensure_ascii=False)))
+                    inp = scrub_input(b.get("input", {}))
                     ev.append(dict(k="tool", at=at, id=b["id"], name=b["name"], input=inp))
     starts = {e["id"]: e["at"] for e in ev if e["k"] == "tool"}
     for e in ev:
@@ -178,9 +203,13 @@ def build_perm(ev):
 def main():
     sessions, stats = [], []
     for spec in SPECS:
-        fs = glob.glob(os.path.join(PROJECTS, "*", spec["key"] + "*.jsonl"))
+        var = "CC_FREE_REPLAY_" + spec["id"].upper()
+        key = os.environ.get(var, spec["key"])
+        if not re.fullmatch(r"[0-9a-fA-F]{8}", key):
+            sys.exit("%s must be an eight-digit hexadecimal session prefix" % var)
+        fs = glob.glob(os.path.join(PROJECTS, "*", key.lower() + "*.jsonl"))
         if len(fs) != 1:
-            sys.exit("transcript for %s not found (%d matches)" % (spec["id"], len(fs)))
+            sys.exit("expected one transcript for %s (%d matches); check %s" % (spec["id"], len(fs), var))
         lines = [json.loads(x) for x in open(fs[0], encoding="utf-8") if x.strip()]
         cwd = next((m.get("cwd") for m in lines if m.get("cwd")), "")
         first = next(m for m in lines if m.get("type") == "user" and "timestamp" in m)
