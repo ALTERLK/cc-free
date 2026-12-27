@@ -100,7 +100,7 @@ gateway/start-gateway.sh
 
 ## 模型
 
-有哪些服务商和模型由 `profiles.json` 定义，除默认服务商外的 key 在 **设置 → 模型** 里填，见 README 的 [配置模型](../README.md#配置模型profilesjson两个系统相同)。
+有哪些服务商和模型由 `profiles.json` 定义，除默认服务商外的 key 在 **设置 → 模型** 里填，见 README 的 [配置模型](../README.md#配置模型)。
 
 ## 升级引擎、隐私、数据位置、测试
 

@@ -10,7 +10,7 @@
 | Python 3.10+ | 后端和网关，只用标准库。电脑操控（可选）另外需要 Pillow 和 tkinter，Anaconda 自带 |
 | Node.js + npm | 只在安装引擎时用一次 |
 | Git for Windows | Claude Code 在 Windows 上通过 Git Bash 执行命令 |
-| 一个 OpenAI 兼容服务商的 API key | 例如 4SAPI、AnonRouter |
+| 一个 OpenAI 兼容服务商的 API key | 填在 `endpoint.env` 里 |
 
 ## 1. 安装引擎
 
@@ -54,7 +54,7 @@ OPENAI_MODEL=
 
 ## 3. 模型
 
-有哪些服务商和模型由 `profiles.json` 定义，除默认服务商外的 key 在 **设置 → 模型** 里填，见 README 的 [配置模型](../README.md#配置模型profilesjson两个系统相同)。
+有哪些服务商和模型由 `profiles.json` 定义，除默认服务商外的 key 在 **设置 → 模型** 里填，见 README 的 [配置模型](../README.md#配置模型)。
 
 ## 4. 启动
 

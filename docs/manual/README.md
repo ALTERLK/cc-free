@@ -24,7 +24,7 @@ macOS 主目录通常是 `/Users/<用户名>/`。操作时请使用自己的主�
 
 <img src="img/01-icon.png" width="128" alt="cc-free 的图标">
 
-**第一次准备**（详细步骤见仓库根目录的 [README](../../README.md) 里「macOS」一节）：
+**第一次准备**（详细步骤见 [macOS 说明](../macos.md)）：
 
 1. 装好 Python 3.10 以上、Node.js、git，例如 `brew install python node git`。
 2. 装引擎（约 400 MB），写好 `endpoint.env`，把服务商的 key 放进 `~/.cc-free/keys/`。也可以启动后在 **设置 → 服务商和 API key** 里填 key。
