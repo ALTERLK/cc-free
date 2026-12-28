@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # macos-latest often waits so long for a machine that GitHub cancels the job.
+        os: [windows-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
