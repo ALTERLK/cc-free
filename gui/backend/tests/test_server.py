@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 import uuid
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import ServerEnv, is_, until  # noqa: E402
@@ -247,6 +248,14 @@ class Static(Base):
 
     def test_static_routes_do_not_accept_posts(self):
         self.assertEqual(self.api.req("POST", "/app.js", raw=b"{}", csrf=True)[0], 405)
+
+
+class Startup(unittest.TestCase):
+    def test_binding_does_not_look_up_a_host_name(self):
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("looked up a host name")):
+            env = ServerEnv()
+        self.addCleanup(env.close)
+        self.assertEqual(env.api.get("/api/state")[0], 200)
 
 
 class Shutdown(Base):

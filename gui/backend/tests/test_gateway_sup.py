@@ -14,15 +14,18 @@ from ccgui.gateway_sup import GatewaySupervisor, probe  # noqa: E402
 
 RUN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "gui", "testkit", "run")
 
+# TCPServer, like the real gateway, does not look up a host name when it binds (slow on some Macs)
 FAKE = '''
-import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import socketserver, sys
+from http.server import BaseHTTPRequestHandler
 port = int(sys.argv[sys.argv.index("--port") + 1])
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers()
     def log_message(self, *a): pass
-HTTPServer(("127.0.0.1", port), H).serve_forever()
+class S(socketserver.TCPServer):
+    allow_reuse_address = True
+S(("127.0.0.1", port), H).serve_forever()
 '''
 
 

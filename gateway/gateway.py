@@ -27,6 +27,7 @@ import json
 import os
 import re
 import secrets
+import socketserver
 import sys
 import threading
 import time
@@ -1384,6 +1385,16 @@ class Handler(BaseHTTPRequestHandler):
         emit("message_stop", {"type": "message_stop"})
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        """HTTPServer also looks up the host name of 127.0.0.1 here. Nothing uses it, and on some Macs that takes
+        half a minute, longer than the backend waits for the gateway."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def default_home():
     return os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".cc-free")
 
@@ -1423,8 +1434,7 @@ def main():
         print("endpoint.env declares no usable upstream (OPENAI_BASE_URL + OPENAI_API_KEY, or UPSTREAM_<NAME>_BASE_URL + _API_KEY)"
               " and profiles.json no provider")
         return 2
-    srv = ThreadingHTTPServer(("127.0.0.1", ARGS.port), Handler)
-    srv.daemon_threads = True
+    srv = Server(("127.0.0.1", ARGS.port), Handler)
     EGRESS = egress.Guard(ARGS.port + 1 if ARGS.egress_port is None else ARGS.egress_port,
                           rules_path=os.path.join(HERE, "egress.json"), log=log,
                           record_path=os.environ.get("CC_FREE_EGRESS_RECORD"))

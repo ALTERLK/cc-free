@@ -11,6 +11,7 @@ import mimetypes
 import os
 import re
 import secrets
+import socketserver
 import sys
 import threading
 import time
@@ -192,6 +193,12 @@ class Server(ThreadingHTTPServer):
         self.app = app
         super().__init__(addr, Handler)
         app.port = self.server_address[1]
+
+    def server_bind(self):
+        """HTTPServer also looks up the host name of 127.0.0.1 here. Nothing uses it, and on some Macs that takes
+        half a minute."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         """A browser that closes a connection (tab closed, keep-alive socket reset) is normal: no traceback for that."""

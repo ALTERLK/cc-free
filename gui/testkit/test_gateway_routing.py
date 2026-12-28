@@ -14,6 +14,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -227,6 +228,14 @@ class LegacyAndAltOnlyTests(unittest.TestCase):
             self.assertIn("no usable upstream", r.stdout)
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+class Startup(unittest.TestCase):
+    def test_binding_does_not_look_up_a_host_name(self):
+        sys.path.insert(0, os.path.dirname(GATEWAY))
+        import gateway
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("looked up a host name")):
+            gateway.Server(("127.0.0.1", 0), gateway.Handler).server_close()
 
 
 if __name__ == "__main__":
