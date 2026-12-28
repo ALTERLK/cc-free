@@ -161,6 +161,7 @@ class Bodies(Base):
         host = "127.0.0.1:%d" % self.port
         ok = {"Host": host, "Cookie": "ccgui=" + self.api.cookie, "X-CCGUI": "1", "Content-Type": "application/json"}
         cases = (("POST", "/api/gateway/ensure", ok),                                    # a route that takes no body
+                 ("POST", "/api/bye", ok),                                               # drains the body itself
                  ("POST", "/api/sessions", dict(ok, **{"X-CCGUI": "0"})),                # 403: refused by the gate
                  ("POST", "/api/sessions", dict(ok, **{"Content-Type": "text/plain"})),  # 415: refused before reading
                  ("POST", "/api/nope", ok),                                              # 404

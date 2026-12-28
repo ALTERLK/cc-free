@@ -296,6 +296,7 @@ class Handler(BaseHTTPRequestHandler):
         before parsing) would otherwise be parsed as the start of the NEXT request on the same connection ("{}GET ..." -> 501)."""
         if getattr(self, "_body_taken", False):
             return
+        self._body_taken = True                 # a second call would take the first bytes of the next request
         n = self.headers.get("Content-Length")
         if self.headers.get("Transfer-Encoding"):
             self.close_connection = True
