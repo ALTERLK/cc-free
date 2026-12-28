@@ -1,6 +1,6 @@
 # cc-free · macOS 使用说明
 
-这份说明只讲 macOS 12 以上。Windows 用户看 [windows.md](windows.md)。其它（模型配置、升级引擎、隐私、数据位置）两个系统相同，写在 [README](../README.md)。
+这份说明只讲 macOS 12 以上。Windows 用户看 [windows.md](https://github.com/ALTERLK/cc-free/blob/main/docs/windows.md)。其它（模型配置、升级引擎、隐私、数据位置）两个系统相同，写在 [README](../README.md)。
 
 需要 macOS 12 以上，以及 Python 3.10+、Node.js + npm、git，界面窗口用 Chrome（没有就用 Edge / Chromium）。系统自带的 `/usr/bin/python3` 是 3.9，太旧，用 Homebrew 的：
 

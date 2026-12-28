@@ -1,6 +1,6 @@
 # cc-free · Windows 使用说明
 
-这份说明只讲 Windows 10/11。macOS 用户看 [macos.md](macos.md)。其它（模型配置、升级引擎、隐私、数据位置）两个系统相同，写在 [README](../README.md)。
+这份说明只讲 Windows 10/11。macOS 用户看 [macos.md](https://github.com/ALTERLK/cc-free/blob/main/docs/macos.md)。其它（模型配置、升级引擎、隐私、数据位置）两个系统相同，写在 [README](../README.md)。
 
 ## 需要什么
 
