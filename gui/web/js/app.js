@@ -1750,7 +1750,6 @@
     if (S.active) {
       saveDraftNow();
       input.value = draftGet(null);
-      autosize();
       S.att = attGet(null);
       attOpen = "";
       S.ph = -1;
@@ -1763,6 +1762,7 @@
     S.openFiles.clear();
     scroller.replaceChildren(homeEl());
     $("bottom").replaceChildren();
+    autosize();                                                         // off the page the box measures 0 and would stay invisible
     if (narrow.matches) closeSidebar();
     renderAll();
     if (!narrow.matches) input.focus({ preventScroll: true });
@@ -2298,7 +2298,6 @@
     S.effort = CF.store.get("effort", "");
     CF.store.del("mode");                                                // older versions kept the default mode here; it lives in Settings -> 权限 now
     input.value = draftGet(null);
-    autosize();
     S.att = attGet(null);
     renderAttach();
     await refresh();
