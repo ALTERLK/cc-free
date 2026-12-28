@@ -7,11 +7,11 @@ Layout, all inside the cc-free root and ignored by git:
     app\\                      the original install, from before engines\\ existed: moved to engines\\<its version> at start-up
 
 An upgrade never touches the version in use: the new one is installed next to it, checked for free with the fake model
-(gui\\tools\\engine_check.py), and only a click switches. New conversations then start on the new engine; conversations
-already open keep the engine they run on until it restarts. The previous version stays installed, so going back is one
+(gui\\tools\\engine_check.py), and it switches only after that check. New conversations then start on the new engine;
+conversations already open keep the engine they run on until it restarts. The previous version stays installed, so going back is one
 click as well; older ones are deleted. The engine's own auto-updater is off (cc-free.ps1), so versions change only here.
 
-on top: a version switched to is on trial for its first TRIAL_STARTS engine starts - TRIAL_FAILS failed starts in
+A version switched to is on trial for its first TRIAL_STARTS engine starts - TRIAL_FAILS failed starts in
 a row and cc-free goes back to the previous version by itself and marks this one "不建议"; a version whose check failed
 only in partial features can be switched to with those features paused (active.json "paused"); engines\\state.json keeps
 the skipped / not-recommended versions and the once-a-day look at npm for a newer version.
@@ -363,7 +363,7 @@ class Engines:
         return {"latest": latest, "newer": newer, "active": act, "changelog": CHANGELOG}
 
     def install(self, v, log_path=None, on_proc=None):
-        """Npm install of exactly version v into engines\\<v> (through a staging folder, so a half-done install is never
+        """npm install of exactly version v into engines\\<v> (through a staging folder, so a half-done install is never
         a version). The registry's integrity hashes are checked by npm itself. -> the folder."""
         _check_version(v)
         if self.is_installed(v):

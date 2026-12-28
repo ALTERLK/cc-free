@@ -1,6 +1,6 @@
 # cc-free 引擎协议手册（Claude Code 2.1.328 · stream-json 无头接口）
 
-对象是 Claude Code 2.1.328。官方没有公开这套接口的完整文档，下面每一条都来自离线实测：真引擎、真网关，加上按脚本回答的假服务商（`gui\testkit`）。测试不需要 API key，没有费用，只使用回环地址。
+对象是 Claude Code 2.1.328。官方没有公开这套接口的完整文档，下面的内容来自离线实测：真引擎、真网关，加上按脚本回答的假服务商（`gui\testkit`），不需要 API key，没有费用，只使用回环地址。少数用真实服务商测的条目标明了“付费”。
 
 - 原始记录：`gui\g0\results\*.json`（结论）、`*.raw.jsonl`（逐行原始收发）、`help.txt`（`--help` 全文）。
 - 标记：✅ 已实测　⚠️ 有前提或部分验证　❓ 未验证（要依赖它之前先测）。
@@ -181,7 +181,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 | `auto` | ⚠️ 接受，但工具调用全被拒 | 安全检查跑在 Anthropic 的服务器上（引擎原文 "The check runs on the server"），经网关不存在 → "Auto mode is unavailable…"；GUI 的"自动"由后端实现，**不用它** |
 | `bypassPermissions` | ⚠️ 只有进程启动时带了 `--allow-dangerously-skip-permissions`（或 `--dangerously-skip-permissions`）才能切；否则报 `bypass_not_launched` | 完全不问，也就**没有任何护栏** ✅ |
 
-设计结论：我们要的"自由"不用 bypass 实现，而是**后端自己应答每一条 `can_use_tool`**（自动允许 + 一份"不可逆破坏"硬拒绝名单，见 `docs\architecture.md`）；bypass 只作为设置里默认关闭的高级选项（需要重启会话）。
+设计结论：我们要的"自由"不用 bypass 实现，而是**后端自己应答每一条 `can_use_tool`**（自动允许 + 一份"不可逆破坏"硬拒绝名单，见 `docs\architecture.md`）。
 
 ## 9. 模型与档案
 
@@ -224,7 +224,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 ## 13. 设计结论
 
 1. 会话 = 一个 `cc-free.bat` 子进程 + stdin 写入器 + stdout 读取线程；每个会话一个事件序号（SSE `id`）。
-2. 权限：`can_use_tool` 挂起在后端，前端点按钮后回 allow / deny；`control_cancel_request` 撤卡片；"本会话允许编辑" = allow + `set_permission_mode acceptEdits`；不提供"总是允许"。
+2. 权限：`can_use_tool` 挂起在后端，前端点按钮后回 allow / deny；`control_cancel_request` 撤卡片；"本会话允许编辑" = allow + `set_permission_mode acceptEdits`；"总是允许" = allow + `updatedPermissions`（只对本会话），后端另存一份规则，以后启动引擎时用 `--settings` 交给它（§16）。
 3. 停止 = `interrupt`；中断提示用户消息渲染成分隔线。
 4. 换档案 = 关进程 + `--resume` 重启，必带 `--system-prompt-snapshot off`；聊天档案用 `--tools=`。
 5. 历史 = 读 JSONL；列表用 mtime + `last-prompt`。
@@ -234,7 +234,7 @@ cc-free.bat -p --input-format stream-json --output-format stream-json --verbose 
 
 ## 14. 回归（升级 Claude Code 前后各跑一次）
 
-**2026-11-28 起这些不用手动跑了**：设置 → 引擎 → 升级（或 `upgrade-engine.bat --to latest`）会把新版本装在 `engines\<版本>` 旁边，再用 `gui\tools\engine_check.py` 自动跑下面全部免费探针 + `e2e_offline.py`，结果和现在的版本逐项对比，通过后由你决定切换。下面的命令仍可单独用来排查某一项；设 `CC_FREE_ENGINE=<版本>` 指定引擎版本，`CC_FREE_PROBE_RESULTS=<目录>` 指定结果目录。
+**2026-11-28 起这些不用手动跑了**：设置 → 引擎 → 升级（或 `upgrade-engine.bat --to latest`）会把新版本装在 `engines\<版本>` 旁边，再用 `gui\tools\engine_check.py` 自动跑下面全部免费探针 + `e2e_offline.py`，结果和现在的版本逐项对比，通过后自动切换，没有通过时先询问。下面的命令仍可单独用来排查某一项；设 `CC_FREE_ENGINE=<版本>` 指定引擎版本，`CC_FREE_PROBE_RESULTS=<目录>` 指定结果目录。
 
 **2.1.328 → 2.1.332（2026-11-28 实测）**：22 个参数都在，`--help` 没变，27 项全过，用时 13 分钟；结论"通过，有不同"，15 处不同全是字段增减，cc-free 一个都不读：
 - `can_use_tool` 不再带 `server_policy_ask_only`（§5 本来就写了不依赖），各项询问照样来、决定照样生效。
@@ -266,9 +266,10 @@ python -I -X utf8 g6_probe3.py            # cc-free 给消息的 uuid 就是转�
 
 探针一览：`init`、`interrupt`、`modes`、`model`、`resume`、`jsonl`、`nopersist`、`queue`、`controls`、`utf8`、`parallel`、`interactive`、`sysprompt`、`tools_off`、`flags`。结果写进 `results\<探针>.json`；任何一项的字段集合或判定值与本文不一致，就是接口变了。
 
-探针之后再跑后端的两套回归（也是免费、离线），确认"后端 ⇄ 真引擎"这一层没坏：
+探针之后回到仓库根目录，再跑后端的两套回归（也是免费、离线），确认"后端 ⇄ 真引擎"这一层没坏：
 
 ```powershell
+Set-Location ..\..
 python -I -X utf8 gui\backend\tests\run_tests.py      # 单元测试（假引擎）
 python -I -X utf8 gui\backend\tests\e2e_offline.py    # 真引擎 + 真启动器 + 真网关 + 假模型，约 3 分钟
 ```
