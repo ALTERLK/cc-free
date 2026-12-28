@@ -2,7 +2,7 @@
 (rules.py), the backups taken before risky commands (backup.py), the engine's transcripts (history.py) and where each fork
 came from (branches.py).
 
-the branch operations of a conversation (POST /api/branch/<id>/<op>) go to its open session (session.py) or, when no
+The branch operations of a conversation (POST /api/branch/<id>/<op>) go to its open session (session.py) or, when no
 engine has it open, work on the recorded transcript: switch / 回到这里 write the engine's explicit checkpoint (and put the
 files back with the engine's own --rewind-files); edit / retry do that and then continue it in a new engine. A fork is a new
 session that the engine starts with --fork-session (PROTOCOL.md 18)."""
@@ -48,7 +48,7 @@ class SessionManager:
     def __init__(self, cfg, gateway=None):
         self.cfg = cfg
         self.gateway = gateway
-        self.engines = None                     # 9r: engines.Engines, set by the server app (None in tests without one)
+        self.engines = None                     # engines.Engines, set by the server app (None in tests without one)
         self.next_engine = None
         self.sessions = {}
         self.lock = threading.RLock()
@@ -231,7 +231,7 @@ class SessionManager:
                     rules=self.rules, backups=self.backups, history=self.history, fork=fork, vault=self.vault,
                     effort=self.effort(effort), connectors=connectors, conn_reg=self.connectors)
         s.gateway_hook = self._gateway_hook
-        if self.engines is not None:              # 9r: the trial of a newly switched-to version; a version for this one
+        if self.engines is not None:              # the trial of a newly switched-to version; a version for this one
             s.engine_hook = self.engines.record_start
             s.engine_of = self.engines.active
             s.engine_version = self.next_engine

@@ -943,7 +943,7 @@ def turn(text, u=None):
             return
         result(True, text="mock-done", tools=len(calls))
         return
-    if kind == "strange":                          # 9r: a request kind the host does not know - does it answer at all?
+    if kind == "strange":                          # a request kind the host does not know - does it answer at all?
         rid = uid()
         box = {"event": threading.Event(), "resp": None, "full": None}
         ANSWERS[rid] = box

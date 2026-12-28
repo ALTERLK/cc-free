@@ -1,5 +1,4 @@
-"""upgrade-engine.bat: the engine upgrade from a terminal; the same steps and rules as 设置 → 引擎 in the window
-.
+"""upgrade-engine.bat: the engine upgrade from a terminal; the same steps and rules as 设置 → 引擎 in the window.
 
     upgrade-engine.bat                   which version is in use, which are installed, what npm has
     upgrade-engine.bat --to latest       install the newest version next to the one in use and check it (free, offline,

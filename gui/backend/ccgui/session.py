@@ -184,10 +184,10 @@ class Session:
         self.on_window = None                    # set by the manager: (session id, window or None) -> remember it
         self.crashes = []
         self.gateway_hook = None                 # set by the manager: () -> notice text or None
-        self.engine_version = None               # 9r: an installed engine version this conversation runs on (None: the one in use)
+        self.engine_version = None               # an installed engine version this conversation runs on (None: the one in use)
         self.engine_ran = None                   # the version the running engine was started from (for the trial)
-        self.engine_hook = None                  # 9r, set by the manager: (version, started ok) -> notice text or None
-        self.engine_of = None                    # 9r, set by the manager: () -> the version in use
+        self.engine_hook = None                  # set by the manager: (version, started ok) -> notice text or None
+        self.engine_of = None                    # set by the manager: () -> the version in use
         self.on_title = None                     # set by the manager: (session id, name) when the engine renamed it
         self.on_turn_end = None                  # memory helper, set by the manager: (session id, memory folder)
         self.judge = None                        # auto-mode judge (autojudge.AutoJudge), set by the manager
@@ -386,7 +386,7 @@ class Session:
         except OSError:
             env.pop("CC_FREE_TMPDIR", None)
         env["CC_FREE_CWD"] = self.cwd
-        if self.engine_version:                   # 9r: "用 2.1.340 开一个对话": cc-free.ps1 starts exactly this version
+        if self.engine_version:                   # "用 2.1.340 开一个对话": cc-free.ps1 starts exactly this version
             env["CC_FREE_ENGINE"] = self.engine_version
         else:
             env.pop("CC_FREE_ENGINE", None)
@@ -944,7 +944,7 @@ class Session:
         return bool(self.self_names)
 
     def _self_tool_names(self):
-        """The in-process tools this launch offers: the history ones (9u, with experience on) and web_search (9w, when a
+        """The in-process tools this launch offers: the history ones (with experience on) and web_search (when a
         search service is set up and the model's own WebSearch can not work)."""
         if self.profile.tools != "on":
             return []

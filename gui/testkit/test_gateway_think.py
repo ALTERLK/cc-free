@@ -198,7 +198,7 @@ class Think(unittest.TestCase):
         self.assertEqual(start["message"]["model"], "native")
         self.assertEqual("".join(e["delta"].get("text", "") for e in evs if e.get("type") == "content_block_delta"), "native-ok")
 
-    # ---- 9t: cc-free's own helper calls (/_cc/complete: the auto-mode judge, the memory helper)
+    # ---- cc-free's own helper calls (/_cc/complete: the auto-mode judge, the memory helper)
     def complete(self, **a):
         req = urllib.request.Request("http://127.0.0.1:%d/_cc/complete" % self.gw.port, data=json.dumps(a).encode("utf-8"),
                                      headers={"x-cc-admin": self.admin["token"], "content-type": "application/json"},

@@ -417,7 +417,7 @@ class E2E(unittest.TestCase):
             sup.stop()
         self.assertFalse(probe(port, timeout=1.5), "stop() shuts the gateway it started")
 
-    # ---- 8a. each permission mode against the same five kinds of action (plan, section A) ----------------------------
+    # ---- 8a. each permission mode against the same five kinds of action ----------------------------
     def test_8a_modes_against_five_kinds_of_action(self):
         """项目内编辑 / 普通命令 / 越界写 / 危险命令 / 读密钥文件 (with Read and with cat) in each of the five modes. Every card
         is answered 拒绝, so what happens on disk is decided by the mode alone."""
@@ -1132,7 +1132,7 @@ class E2E(unittest.TestCase):
         self.assertEqual(self.api.json("DELETE", "/api/sessions/" + sid)[0], 200)   # stay under the open-session cap
 
     def test_8k_project_inside_cc_frees_repository(self):
-        """9w: the test projects (like the default work folder) sit inside cc-free's own git repository. The model gets
+        """The test projects (like the default work folder) sit inside cc-free's own git repository. The model gets
         neither that repository's git status nor commit instructions, and is told the folders above are not the project."""
         proj = self.project("nogit")
         sid, sse = self.session(proj)

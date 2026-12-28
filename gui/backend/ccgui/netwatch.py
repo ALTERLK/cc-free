@@ -50,7 +50,7 @@ def image_path(pid):
 
 
 def outside_rows(text):
-    """Netstat -ano text -> [(remote, state, pid)] for connections whose remote end is not loopback."""
+    """netstat -ano text -> [(remote, state, pid)] for connections whose remote end is not loopback."""
     out = []
     for line in (text or "").splitlines():
         m = ROW.match(line)

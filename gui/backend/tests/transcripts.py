@@ -125,7 +125,7 @@ class Transcript:
         return self
 
     def mark(self):
-        """Uuid of the last conversation line written."""
+        """UUID of the last conversation line written."""
         return self.last
 
     def checkpoint(self, leaf, explicit=True, last_prompt="x"):

@@ -926,7 +926,7 @@ table.pv-sheet tbody th { position: sticky; left: 0; }
 .set-note.ok { padding: 8px 11px; border-radius: 10px; background: var(--bg-elev); color: var(--ok); }
 .set-note.bad { padding: 8px 11px; border-radius: 10px; background: var(--warn-bg); color: var(--err); }
 .state.bad { color: var(--err); border-color: var(--err); }
-/* 9r: a paused feature's controls are hidden while the engine in use can not carry it */
+/* a paused feature's controls are hidden while the engine in use can not carry it */
 body.cap-off-branches .br, body.cap-off-effort .pill.effort, body.cap-off-context .pill.ctx { display: none !important; }
 /* a newer engine version is on npm */
 #btnSettings.has-dot { position: relative; }

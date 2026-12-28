@@ -222,7 +222,7 @@ def _plugin_mcp(root, manifest):
 
 
 def _inside(root, rel):
-    """Root + a path a manifest gives, only when it stays inside root."""
+    """root + a path a manifest gives, only when it stays inside root."""
     p = os.path.normpath(os.path.join(root, str(rel).replace("${CLAUDE_PLUGIN_ROOT}", "").lstrip("/\\")))
     r = os.path.normpath(root)
     return p if os.path.normcase(p).startswith(os.path.normcase(r) + os.sep) and os.path.isfile(p) else None

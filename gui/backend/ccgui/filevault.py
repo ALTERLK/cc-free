@@ -39,7 +39,7 @@ def _stat(path):
 
 
 def prompts_on(tree, leaf=None):
-    """Uuids of your messages on the branch ending at `leaf` (None: the current one), oldest first."""
+    """UUIDs of your messages on the branch ending at `leaf` (None: the current one), oldest first."""
     if tree is None:
         return []
     p = tree.path(leaf) if leaf is not None else tree.path()

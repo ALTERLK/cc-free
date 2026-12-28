@@ -9,7 +9,7 @@ Nothing outside <config home> is touched, and links / junctions are never follow
 The transcript is turned into the same display events a live session produces (translate.Translator does the tool-result
 work), so one front-end view shows both.
 
-a transcript is a tree (every version of the conversation is in it, PROTOCOL.md section 18). read_tree() finds the
+A transcript is a tree (every version of the conversation is in it, PROTOCOL.md section 18). read_tree() finds the
 branch the engine would continue (the current leaf), the path to it, and the versions of each of your messages; the view,
 the export, the title and the counts follow that path, the search covers every branch. The one line cc-free ever appends
 to a transcript is the engine's own explicit checkpoint (branches.append_checkpoint), through History.checkpoint.
@@ -271,7 +271,7 @@ class Tree:
         return self.order[r.i - 1] if r.i > 0 else None
 
     def chain(self, leaf):
-        """Uuids from the start down to `leaf`, parent by parent."""
+        """UUIDs from the start down to `leaf`, parent by parent."""
         out, seen, u = [], set(), leaf
         while u is not None and u in self.rows and u not in seen:
             seen.add(u)

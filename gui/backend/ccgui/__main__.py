@@ -1,4 +1,4 @@
-"""Python -I -X utf8 gui\\backend\\run.py [--port N [--port-fallback]] [--no-gateway]
+"""python -I -X utf8 gui\\backend\\run.py [--port N [--port-fallback]] [--no-gateway]
                                                    [--stop-file PATH] [--state-file PATH]
 
 Starts the local backend and prints the launch URL. Ctrl+C / Ctrl+Break, the stop file appearing, or POST /api/shutdown
@@ -92,7 +92,7 @@ def engine_layout(cfg):
             gone = e.prune()
             if gone:
                 print("engines: deleted old versions %s" % gone, file=sys.stderr, flush=True)
-        # 9r: once a day, ask npm (only npm) whether a newer version exists - the page shows a small hint
+        # once a day, ask npm (only npm) whether a newer version exists - the page shows a small hint
         threading.Thread(target=e.daily_check, daemon=True, name="engine-look").start()
     except Exception as x:                      # noqa: BLE001
         print("engines: %s: %s" % (type(x).__name__, x), file=sys.stderr, flush=True)

@@ -2227,7 +2227,7 @@
       ensureGateway: async () => { const st = await CF.api.post("/api/gateway/ensure", {}); await refresh(); return st; },
       onHistory: () => scheduleHistory(0),
       engine: () => { const ls = act(); return ls && ls.info && ls.info.version ? ls.info.version : ""; },
-      startOn(v) { S.nextEngine = v || ""; renderEngineHint(); goHome(); requestAnimationFrame(() => { autosize(); input.focus({ preventScroll: true }); }); },   // 9r: one conversation on another version
+      startOn(v) { S.nextEngine = v || ""; renderEngineHint(); goHome(); requestAnimationFrame(() => { autosize(); input.focus({ preventScroll: true }); }); },   // one conversation on another version
       nextEngine: () => S.nextEngine || "",
       engineChanged: loadEngineInfo,
       quit: quitApp,
@@ -2328,7 +2328,7 @@
     setTimeout(poll, 3000);
   }
 
-  /* 9r: what the engine in use can not carry right now (features paused for it) and whether npm has a newer version
+  /* what the engine in use can not carry right now (features paused for it) and whether npm has a newer version
    * (the backend looks once a day, only at npm). Paused features: every control marked for it is hidden (app.css). */
   async function loadEngineInfo() {
     let eg = null;

@@ -447,7 +447,7 @@ class MemoryService:
     def _backup(self, folder, why):
         stamp = time.strftime("%Y%m%d-%H%M%S") + "-%03d" % (int(time.time() * 1000) % 1000)
         dst = os.path.join(self.backup_dir, stamp)
-        while os.path.exists(dst):                       # two folders backed up in the same millisecond (9u: user + project)
+        while os.path.exists(dst):                       # two folders backed up in the same millisecond (user + project)
             dst += "b"
         os.makedirs(dst, exist_ok=True)
         if os.path.isdir(folder.path):

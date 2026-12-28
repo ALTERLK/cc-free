@@ -41,7 +41,7 @@ SID = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 ROUTES = [
     ("GET", r"^/api/state$", "h_state"),
     ("GET", r"^/api/gateway$", "h_gateway"),
-    ("GET", r"^/api/privacy$", "h_privacy"),                                                  # 9r: the egress guard
+    ("GET", r"^/api/privacy$", "h_privacy"),                                                  # the egress guard
     ("POST", r"^/api/gateway/ensure$", "h_gateway_ensure"),
     ("POST", r"^/api/gateway/restart$", "h_gateway_restart"),
     ("GET", r"^/api/models$", "h_models"),
@@ -49,15 +49,15 @@ ROUTES = [
     ("GET", r"^/api/memory$", "h_memory"),                                                    # memory helper (memory.py)
     ("GET", r"^/api/memory/note$", "h_memory_note"),
     ("POST", r"^/api/memory/(settings|consolidate|undo|delete)$", "h_memory_set"),
-    ("GET", r"^/api/autojudge$", "h_judge"),                                                   # auto-mode judge (9t)
-    ("GET", r"^/api/experience$", "h_exp"),                                                    # experience (9u)
+    ("GET", r"^/api/autojudge$", "h_judge"),                                                   # auto-mode judge
+    ("GET", r"^/api/experience$", "h_exp"),                                                    # experience
     ("POST", r"^/api/experience/(settings|rule|add|import)$", "h_exp_set"),
-    ("GET", r"^/api/prompt$", "h_prompt"),                                                     # prompt help (9v)
+    ("GET", r"^/api/prompt$", "h_prompt"),                                                     # prompt help
     ("POST", r"^/api/prompt/(enhance|settings)$", "h_prompt_set"),
     ("POST", r"^/api/autojudge/settings$", "h_judge_set"),
-    ("GET", r"^/api/library$", "h_library"),                                                   # skills, plugins (9w)
+    ("GET", r"^/api/library$", "h_library"),                                                   # skills, plugins
     ("POST", r"^/api/library/(inspect|install|skill|skill_remove|plugin|plugin_remove)$", "h_library_set"),
-    ("GET", r"^/api/websearch$", "h_websearch"),                                               # web search (9w)
+    ("GET", r"^/api/websearch$", "h_websearch"),                                               # web search
     ("POST", r"^/api/websearch/(settings|key|test)$", "h_websearch_set"),
     ("GET", r"^/api/connectors$", "h_connectors"),
     ("POST", r"^/api/connectors/(token|options|test)$", "h_connectors_set"),
@@ -176,7 +176,7 @@ class App:
         self.engines = Engines(cfg.root)                           # engine versions side by side
         self.engine_job = Job(self.engines)
         if hasattr(manager, "engines"):
-            manager.engines = self.engines                         # 9r: the trial, and conversations on another version
+            manager.engines = self.engines                         # the trial, and conversations on another version
 
     def hosts(self):
         return {"127.0.0.1:%d" % self.port, "localhost:%d" % self.port}
@@ -943,7 +943,7 @@ class Handler(BaseHTTPRequestHandler):
         r = e.report(v)
         if not r:
             raise EngineError("no_report", "这个版本还没有检查报告", 404)
-        if what == "brief":                     # 9r: the fix brief, for whoever adapts cc-free to this version
+        if what == "brief":                     # the fix brief, for whoever adapts cc-free to this version
             path = os.path.join(e.checks, v, "fix-brief.md")
             try:
                 with open(path, encoding="utf-8") as f:

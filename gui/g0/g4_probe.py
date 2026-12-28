@@ -52,7 +52,7 @@ def read(path):
 
 
 def user_uuid(events, marker):
-    """Uuid of the engine's replay echo of OUR user message (the one whose text contains marker)."""
+    """UUID of the engine's replay echo of OUR user message (the one whose text contains marker)."""
     for ev in events:
         if ev.get("type") != "user":
             continue

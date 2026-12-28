@@ -3,12 +3,12 @@
 `initialize.hooks` registers callback ids per event; the engine then sends control_request {subtype: "hook_callback",
 callback_id, input} and waits for the hook's JSON output as the answer. No extra process, nothing written to disk.
 
-Phase 2 (9t) uses one: PostToolUse on what comes from outside (WebFetch, WebSearch, connector tools mcp__*). When that
+PostToolUse looks at what comes from outside (WebFetch, WebSearch, connector tools mcp__*). When that
 content looks like it is talking to an AI ("ignore the previous instructions", "you are now", "致 AI" ...), the model gets
 a short additional context: this is data, not the user's request. Light and best effort: it only adds a reminder and
 never blocks or changes the tool's result.
 
-Phase 3 (9u) adds the session's own answers (HookHub.host): memory and experience with each message,
+The session adds its own answers (HookHub.host): memory and experience with each message,
 experience before a tool, the finish check at Stop, the session notes around a compaction.
 """
 import re
