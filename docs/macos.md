@@ -41,7 +41,6 @@ ALLOWED_HOSTS=127.0.0.1
 # 网关 → 默认服务商（profiles.json 里 upstream 为 "default" 的模型走这里）
 OPENAI_BASE_URL=https://你的服务商/v1
 OPENAI_API_KEY=<你的 key>
-OPENAI_MODEL=
 ```
 
 本机网关的令牌可以这样生成：
@@ -54,7 +53,7 @@ openssl rand -hex 20
 
 ```bash
 mkdir -p ~/.cc-free/keys && chmod 700 ~/.cc-free/keys
-chmod 600 endpoint.env ~/.cc-free/keys/*
+chmod 600 endpoint.env
 ```
 
 key 和令牌别发给任何人，也别贴进对话。
@@ -91,7 +90,7 @@ gateway/start-gateway.sh
 
 ## 电脑操控（macOS）
 
-在输入框的「+」里按对话打开，每次打开都会先问你。第一次用，macOS 会请求两项权限，都是给 cc-free 自己的小助手「cc-free 电脑操控」的，不是给终端或 Python：
+示例模型不能看图，要先在 设置 → 模型 里添加看图模型，否则它看不到屏幕。在输入框的「+」里按对话打开，每次打开都会先问你。第一次用，macOS 会请求两项权限，都是给 cc-free 自己的小助手「cc-free 电脑操控」的，不是给终端或 Python：
 
 1. **辅助功能**：先请求这一项，开好之后才请求下一项。
 2. **屏幕与系统录音**（屏幕录制）：打开这一项时 macOS 会把小助手关掉，cc-free 会自动把它重新打开。
@@ -99,6 +98,8 @@ gateway/start-gateway.sh
 小助手是第一次用时在你的 Mac 上用 `swiftc` 编译的（要装 Xcode 命令行工具：`xcode-select --install`），不下载任何东西。源码改了才会重新编译；**重新编译后 macOS 会要求重新授权**。授权的开关在 系统设置 → 隐私与安全性。
 
 ## 模型
+
+示例模型 `normal` 请求的模型名是 `deepseek-v4.1-flash`。你的服务商没有这个模型时，第一条消息会失败，要先在 **设置 → 模型** 里换成它提供的模型名。
 
 有哪些服务商和模型由 `profiles.json` 定义，除默认服务商外的 key 在 **设置 → 模型** 里填，见 README 的 [配置模型](../README.md#配置模型)。
 
@@ -116,4 +117,4 @@ python3 -I -X utf8 gui/backend/tests/e2e_offline.py
 
 macOS 上的数据在 `~/.cc-free`（引擎配置、对话记录、key），`gui/browser-profile`（cc-free 窗口专用的浏览器配置），`gui/state`（端口和日志）。
 
-每个功能的截图和操作录像在 [用户手册](https://github.com/ALTERLK/cc-free/blob/main/docs/manual/README.md)。
+主要功能的截图和操作录像在 [用户手册](https://github.com/ALTERLK/cc-free/blob/main/docs/manual/README.md)。

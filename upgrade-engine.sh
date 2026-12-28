@@ -1,6 +1,6 @@
 #!/bin/sh
 # cc-free: upgrade the Claude Code engine from a terminal (the same as 设置 - 引擎 in the window). Windows: upgrade-engine.bat.
-#   ./upgrade-engine.sh               status;   --to latest | --to 2.1.332   install, check (free), then ask to switch
+#   ./upgrade-engine.sh               status;   --to latest | --to 2.1.332   install, check (free), switch if the check passes
 #   --check 2.1.332   --switch 2.1.332   --rollback
 PY="${CC_FREE_PYTHON:-$(command -v python3 2>/dev/null)}"
 [ -n "$PY" ] || { [ -x /opt/homebrew/bin/python3 ] && PY=/opt/homebrew/bin/python3; }

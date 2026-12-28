@@ -1,13 +1,13 @@
 # 架构
 
-cc-free 在本机运行三个进程：浏览器窗口、后端和网关。引擎是用 npm 安装的 Claude Code，每个打开的对话对应一个引擎进程。
+cc-free 在本机运行四个进程：启动器、浏览器窗口、后端和网关。引擎是用 npm 安装的 Claude Code，每个打开的对话对应一个引擎进程。
 
 | 部分 | 位置 | 做什么 |
 |---|---|---|
 | 启动器 | `gui/launcher.py` | 启动后端，用浏览器的应用模式打开窗口。所有窗口关闭后停掉后端 |
 | 页面 | `gui/web` | 原生 JavaScript，不需要构建，也不从网上加载资源 |
 | 后端 | `gui/backend/ccgui` | 启动引擎，通过 stream-json 收发消息，处理权限询问、历史记录和设置 |
-| 网关 | `gateway/gateway.py` | 把引擎发出的 Anthropic Messages 请求转换成 OpenAI 格式，按模型名发给对应的服务商 |
+| 网关 | `gateway/gateway.py` | 把引擎发出的 Anthropic Messages 请求转换成 OpenAI 格式，按模型名发给对应的服务商。对方提供 Anthropic 格式的接口时不转换格式，直接转发 |
 | 出网守门 | `gateway/egress.py` | 引擎访问外网的唯一出口，拒绝 Anthropic 和遥测域名 |
 | 电脑操控 | `gui/computer` | 单独的 MCP 服务器，只在对话里打开后运行 |
 
@@ -28,7 +28,7 @@ cc-free 在本机运行三个进程：浏览器窗口、后端和网关。引擎
 
 ### 只用标准库
 
-网关持有真实的 key，后端能让引擎在用户的电脑上执行命令，所以两者都不使用第三方包，也没有使用官方的 Agent SDK。只有 Windows 上的电脑操控需要 Pillow。
+网关持有真实的 key，后端能让引擎在用户的电脑上执行命令，所以两者都不依赖第三方包，也没有使用官方的 Agent SDK。只有 Windows 上的电脑操控需要 Pillow。
 
 ### 权限由后端应答
 

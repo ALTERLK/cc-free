@@ -41,7 +41,6 @@ ALLOWED_HOSTS=127.0.0.1
 # 网关 → 默认服务商（profiles.json 里 upstream 为 "default" 的模型走这里）
 OPENAI_BASE_URL=https://你的服务商/v1
 OPENAI_API_KEY=<你的 key>
-OPENAI_MODEL=
 ```
 
 生成随机令牌：
@@ -54,6 +53,8 @@ OPENAI_MODEL=
 
 ## 3. 模型
 
+示例模型 `normal` 请求的模型名是 `deepseek-v4.1-flash`。你的服务商没有这个模型时，第一条消息会失败，要先在 **设置 → 模型** 里换成它提供的模型名。
+
 有哪些服务商和模型由 `profiles.json` 定义，除默认服务商外的 key 在 **设置 → 模型** 里填，见 README 的 [配置模型](../README.md#配置模型)。
 
 ## 4. 启动
@@ -65,7 +66,7 @@ OPENAI_MODEL=
 ```
 
 它的步骤：
-1. 找到 `pythonw.exe`：优先用 `CC_FREE_PYTHONW` 指定的，然后找 PATH，最后找 `D:\ProgramData\anaconda3`。
+1. 找到 `pythonw.exe`：优先用 `CC_FREE_PYTHONW` 指定的，否则在 PATH 里找。
 2. 启动 `gui\launcher.py`，再由它启动后端。网关没在运行时，后端会自动启动网关。
 3. 打开一个独立的 Edge 应用窗口。
 
@@ -103,7 +104,7 @@ $env:CC_FREE_PYTHONW = "C:\Path\To\pythonw.exe"; .\start-gui.bat
 
 - 点击和打字只进你在卡片上授权过的应用；终端、注册表编辑器、任务管理器和 cc-free 自己的窗口永远不能授权；标准的密码框里不会打字。
 - 屏幕顶部有红条时就在操控中。按 Ctrl+Alt+Q，或把鼠标推到屏幕左上角，会立刻停下。
-- 截图会发给看图模型（设置 → 模型），所以操控期间别在屏幕上留敏感内容。
+- 示例模型不能看图，要先在 设置 → 模型 里添加看图模型，否则它看不到屏幕。截图会发给看图模型的服务商，操控期间别在屏幕上留敏感内容。
 
 ## 升级引擎、隐私、数据位置、测试
 

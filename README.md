@@ -2,7 +2,9 @@
 
 cc-free 是 Claude Code 的图形界面，在 Windows 和 macOS 上以单独的窗口运行，模型由你自己选的 OpenAI 兼容服务提供。它的配置和对话记录单独存放，不影响日常使用的 `~/.claude`。
 
-![运行命令前的确认卡片](docs/manual/img/04-ask-2.png)
+![运行命令前的确认卡片](https://raw.githubusercontent.com/ALTERLK/cc-free/main/docs/manual/img/04-ask-2.png)
+
+除了对话和命令确认，窗口里还可以搜索历史、切换对话的不同版本、撤销命令对文件的改动、连接 GitHub。电脑操控是可选功能，按对话打开，打开后模型可以看屏幕、操作你授权过的应用。
 
 引擎仍是 Anthropic 发布的 Claude Code，需要自己用 npm 安装，本仓库不包含它。Windows 版固定使用 2.1.328，macOS 版在 2.1.332 上测试。模型调用的费用由你选的服务商收取。
 
@@ -18,9 +20,9 @@ cc-free 是 Claude Code 的图形界面，在 Windows 和 macOS 上以单独的�
 | 只用终端 | `gateway\start-gateway.bat` 和 `cc-free.bat` | `gateway/start-gateway.sh` 和 `./cc-free.sh` |
 | 停止电脑操控 | Ctrl+Alt+Q，或把鼠标推到屏幕左上角 | ⌃⌥Q，或菜单栏里的“停止电脑操控” |
 
-两个压缩包来自同一份代码，只去掉了另一个系统的启动脚本和说明。
+两个压缩包来自同一份代码，去掉了另一个系统的启动脚本和说明，也不含用户手册。
 
-每个功能的截图和操作录像在[用户手册](https://github.com/ALTERLK/cc-free/blob/main/docs/manual/README.md)里。手册在 macOS 上录制，Windows 版的界面和操作相同，快捷键换成 Ctrl。
+主要功能的截图和操作录像在[用户手册](https://github.com/ALTERLK/cc-free/blob/main/docs/manual/README.md)里。手册在 macOS 上录制，Windows 版的界面和操作相同，快捷键换成 Ctrl。
 
 ## 工作方式
 
@@ -29,11 +31,11 @@ cc-free 是 Claude Code 的图形界面，在 Windows 和 macOS 上以单独的�
        gui/web                          gui/backend            engines/ (npm 安装)      gateway/gateway.py       (OpenAI 格式)
 ```
 
-工具调用、子代理、自动压缩、斜杠命令和 MCP 都由引擎完成，cc-free 通过 stream-json 驱动它。网关把引擎发出的 Anthropic Messages 请求转换成 OpenAI 的 `chat/completions`，按模型名发给对应的服务商，带新图片的请求转给看图模型。后端和网关只用 Python 标准库。
+工具调用、子代理、自动压缩、斜杠命令和 MCP 都由引擎完成，cc-free 通过 stream-json 驱动它。网关把引擎发出的 Anthropic Messages 请求转换成 OpenAI 的 `chat/completions`，按模型名发给对应的服务商。服务商提供 Anthropic 格式的接口时不转换格式，直接转发，例如 DeepSeek 官方。设置了看图模型时，带新图片的请求转给它。后端和网关不需要安装第三方包。
 
 ## 配置模型
 
-`profiles.json` 定义服务商（`providers`）、模型（`profiles`）、默认模型（`default`）、看图模型（`vision`）和默认思考强度。仓库里只有一个示例模型 `normal`，它使用 `endpoint.env` 里填写的服务商。
+`profiles.json` 定义服务商（`providers`）、模型（`profiles`）、默认模型（`default`）、看图模型（`vision`）和默认思考强度。仓库里只有一个示例模型 `normal`，它使用 `endpoint.env` 里填写的服务商，请求的模型名是 `deepseek-v4.1-flash`。你的服务商没有这个模型时，在“设置 → 模型”里换成它提供的模型名。看图模型默认没有设置，要发图片或使用电脑操控，先添加一个。
 
 其他服务商和模型在“设置 → 模型”里添加，也可以从服务商拉取模型列表、测试连接。它们的 key 保存在 `~/.cc-free/keys/<服务商>.key`（Windows 是 `%USERPROFILE%\.cc-free\keys\<服务商>.key`），不写进 `profiles.json`。网关会自动读取改动，不用重启。
 
@@ -98,4 +100,4 @@ python -I -X utf8 gui/backend/tests/e2e_offline.py
 - 引擎的系统提示是为 Claude 写的，其他模型不一定都能照做。
 - 依赖 Anthropic 服务器的功能不可用或表现不同，比如服务器端的网页搜索。
 
-cc-free 是个人项目，和 Anthropic 没有关系。代码使用 [MIT 许可证](LICENSE)，引擎遵循 Anthropic 自己的条款。
+cc-free 是个人项目，和 Anthropic 没有关系。代码使用 [MIT 许可证](LICENSE)。引擎遵循 Anthropic 自己的条款，测试数据里录下的引擎输出也不在 MIT 许可的范围内。
