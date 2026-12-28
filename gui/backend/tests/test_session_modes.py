@@ -422,7 +422,7 @@ class BackupAndUndo(Base):
         self.assertEqual((r["restored"], r["already"]), (1, False))
         with open(f, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "precious")
-        self.assertEqual(c.of("undo", start)[0]["tool_id"], tid)
+        self.assertEqual(c.wait(is_("undo"), start=start)[1]["tool_id"], tid)
         self.assertTrue(s.undo(tid)["already"])
         with self.assertRaises(SessionError) as cm:
             s.undo("toolu_never")
